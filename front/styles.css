@@ -101,7 +101,7 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
   padding: 25px clamp(16px, 4vw, 64px) 20px;
 }
 .login-content { width: min(100%, 390px); margin: auto; padding: 24px 0; }
-.login-icon, .panel-icon, .drop-icon, .workspace-avatar {
+.login-icon, .panel-icon, .empty-icon, .workspace-avatar {
   display: grid;
   place-items: center;
   flex: none;
@@ -263,7 +263,7 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
 .back-link svg { color: var(--orange); }
 .form-grid { display: grid; grid-template-columns: minmax(0, 1.03fr) minmax(0, 1fr); gap: 19px; }
 .panel { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.details-panel, .upload-panel { padding: clamp(18px, 2vw, 24px); }
+.details-panel, .repository-panel { padding: clamp(18px, 2vw, 24px); }
 .panel-header { display: flex; align-items: center; gap: 12px; padding-bottom: 17px; border-bottom: 1px solid var(--line); }
 .panel-icon { width: 42px; height: 42px; border-radius: 9px; }
 .panel-header h2 { font-size: 16px; font-weight: 800; letter-spacing: -.02em; }
@@ -272,32 +272,10 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
 .required { color: var(--peach); }
 .optional { color: var(--quiet); font-size: 11px; font-weight: 500; margin-left: auto; }
 .counter { display: block; text-align: right; color: var(--muted); margin-top: 7px; font: 400 10px/1.5 var(--mono); }
-.upload-widget { width: min(100%, 268px); margin: 19px auto 0; }
-.dropzone, .selected-file {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  width: 100%;
-  aspect-ratio: 1;
-  padding: 15px;
-  gap: 5px;
-  text-align: center;
-  border-radius: 10px;
-  background: radial-gradient(circle at 50% 31%, #f973160c, transparent 58%), var(--input);
-  color: var(--text);
-  border: 1px dashed #50617c;
-}
-.dropzone:hover, .dropzone.dragging { border-color: var(--orange); background-color: #1f2031; }
-.drop-icon { width: 56px; height: 56px; margin-bottom: 12px; border-radius: 13px; }
-.dropzone strong, .selected-file strong { font-size: 13px; font-weight: 800; overflow-wrap: anywhere; }
-.dropzone .muted, .selected-file .muted { font-size: 12px; }
-.file-trigger { color: var(--peach); font-weight: 800; }
-.upload-limits { margin-top: 13px; color: var(--quiet); font: 500 10px/1.5 var(--mono); letter-spacing: .04em; }
-.upload-limits span { margin: 0 3px; }
-.selected-file { border-style: solid; border-color: #f973165f; }
-.selected-file .link-button { margin-top: 13px; }
-.upload-panel .error { margin-top: 12px; text-align: center; }
+.field-hint { margin-top: 7px; color: var(--muted); font-size: 12px; }
+.repository-error { margin-top: 9px; }
+#repository-url { min-width: 0; }
+#repository-url[aria-invalid="true"] { border-color: #ffaaa5; }
 .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; border-top: 1px solid var(--line); margin-top: 23px; padding-top: 19px; }
 .field-note { color: var(--muted); font-size: 12px; }
 .action-buttons { display: flex; gap: 9px; }
@@ -306,6 +284,7 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
 .list-intro { display: flex; justify-content: space-between; align-items: end; gap: 15px; }
 .success { display: flex; align-items: center; gap: 9px; padding: 11px 13px; margin-bottom: 14px; border: 1px solid #3e8c6b; border-radius: 8px; color: #baf2d9; background: #123229; }
 .empty-state { display: grid; justify-items: center; padding: 49px 20px; text-align: center; }
+.empty-icon { width: 56px; height: 56px; margin-bottom: 12px; border-radius: 13px; }
 .empty-state h2 { font-size: 17px; }
 .empty-state p { margin: 7px 0 19px; color: var(--muted); }
 .application-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
@@ -329,7 +308,6 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
   .login-visual { padding-bottom: 44px; }
   .main-content { padding-block: 26px 24px; }
   .page-intro { margin-bottom: 22px; }
-  .upload-widget { width: min(100%, 248px); }
   .form-actions { margin-top: 18px; padding-top: 15px; }
 }
 
@@ -359,5 +337,5 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
   .action-buttons .primary { flex: 1; }
   .list-intro { flex-direction: column; align-items: start; }
   .application-row { flex-wrap: wrap; }
-  .download-button { margin-left: auto; }
+  .repository-action { margin-left: auto; }
 }

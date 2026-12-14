@@ -3,15 +3,13 @@ const icons = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   box: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5m-8 4.5L4 7.5m8 4.5v9m-4-15.75 8 4.5"/>',
-  upload: '<path d="M12 15V3m-4 4 4-4 4 4M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+  github: '<path fill="currentColor" stroke="none" d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.68.08-.68 1.13.08 1.72 1.16 1.72 1.16 1.01 1.72 2.64 1.22 3.28.93.1-.73.39-1.22.71-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.78 10.78 0 0 1 5.63 0c2.15-1.45 3.1-1.15 3.1-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.32-2.63 5.27-5.14 5.55.4.35.76 1.03.76 2.08v3.09c0 .3.2.65.77.54A11.25 11.25 0 0 0 12 .75Z"/>',
+  external: '<path d="M13 5h6v6m0-6-8 8m-2-8H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/>',
   right: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   left: '<path d="M19 12H5m6-6-6 6 6 6"/>',
   chevron: '<path d="m9 18 6-6-6-6"/>',
   exit: '<path d="M10 17l5-5-5-5m5 5H3m10-8h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/>',
-  file: '<path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10l-7-7Zm0 0v7h7M8 15h8m-8 3h5"/>',
-  close: '<path d="m6 6 12 12M18 6 6 18"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
-  download: '<path d="M12 3v12m-4-4 4 4 4-4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',
   eyeOff: '<path d="m3 3 18 18M10.6 6.1A10 10 0 0 1 12 6c6.5 0 10 6 10 6a15 15 0 0 1-3 3.4M6.2 7.8A16 16 0 0 0 2 12s3.5 6 10 6a10 10 0 0 0 3.4-.6"/>',
   code: '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-14-4 16"/>',
@@ -27,7 +25,6 @@ const app = document.querySelector('#app');
 const sessionKey = 'infracode-demo-session';
 const demoEmail = 'demo@infracode.dev';
 const demoPassword = 'infracode-demo';
-const maxFileSize = 50 * 1024 * 1024;
 let databasePromise;
 let notice = '';
 
@@ -130,7 +127,7 @@ function renderLogin() {
   });
 }
 
-function shell(view, content) {
+function shell(view, content, currentPage) {
   const isNew = view === 'nova-aplicacao';
   app.innerHTML = `
     <div class="workspace">
@@ -157,7 +154,7 @@ function shell(view, content) {
         <header class="topbar">
           <nav class="breadcrumbs" aria-label="Localização">
             ${icon('grid', 16)}
-            ${isNew ? `<a href="#aplicacoes">Aplicações</a>${icon('chevron', 13)}<span aria-current="page">Nova aplicação</span>` : '<span aria-current="page">Aplicações</span>'}
+            ${currentPage ? `<a href="#aplicacoes">Aplicações</a>${icon('chevron', 13)}<span aria-current="page">${currentPage}</span>` : '<span aria-current="page">Aplicações</span>'}
           </nav>
           <span class="local-status"><span class="indicator"></span> Ambiente local</span>
         </header>
@@ -171,12 +168,15 @@ function shell(view, content) {
   });
 }
 
-function renderRegistration() {
-  shell('nova-aplicacao', `
+function renderRegistration(application) {
+  const title = application ? 'Vincular repositório' : 'Nova aplicação';
+  const submitLabel = application ? 'Salvar repositório' : 'Cadastrar aplicação';
+  document.title = `${title} | InfraCode`;
+  shell(application ? 'aplicacoes' : 'nova-aplicacao', `
     <header class="page-intro">
       <a class="back-link" href="#aplicacoes">${icon('left', 16)} Voltar para aplicações</a>
-      <h1>Nova aplicação</h1>
-      <p>Preencha os dados da aplicação e adicione o arquivo do projeto.</p>
+      <h1>${title}</h1>
+      <p>${application ? 'Adicione o repositório GitHub desta aplicação.' : 'Preencha os dados da aplicação e vincule um repositório do GitHub.'}</p>
     </header>
     <form id="application-form">
       <div class="form-grid">
@@ -188,178 +188,141 @@ function renderRegistration() {
           <div class="fields">
             <div>
               <label for="application-name">Nome da aplicação <span class="required" aria-hidden="true">*</span></label>
-              <input id="application-name" name="applicationName" required maxlength="80" placeholder="Ex. API de pagamentos">
+              <input id="application-name" name="applicationName" required maxlength="80" value="${escapeHtml(application?.name ?? '')}" placeholder="Ex. API de pagamentos">
             </div>
             <div>
               <label for="description">Descrição <span class="optional">Opcional</span></label>
-              <textarea id="description" name="description" maxlength="300" rows="4" placeholder="Descreva brevemente o que sua aplicação faz"></textarea>
-              <span class="counter" id="description-count" aria-hidden="true">0 / 300</span>
+              <textarea id="description" name="description" maxlength="300" rows="4" placeholder="Descreva brevemente o que sua aplicação faz">${escapeHtml(application?.description ?? '')}</textarea>
+              <span class="counter" id="description-count" aria-hidden="true">${application?.description?.length ?? 0} / 300</span>
             </div>
           </div>
         </section>
-        <section class="panel upload-panel" aria-labelledby="upload-title">
+        <section class="panel repository-panel" aria-labelledby="repository-title">
           <header class="panel-header">
-            <div class="panel-icon">${icon('upload', 21)}</div>
-            <div><h2 id="upload-title">Arquivo do projeto</h2><p>Envie o código-fonte em um arquivo ZIP.</p></div>
+            <div class="panel-icon">${icon('github', 21)}</div>
+            <div><h2 id="repository-title">Repositório GitHub</h2><p>Vincule o código-fonte da aplicação.</p></div>
           </header>
-          <input id="project-file" type="file" accept=".zip,application/zip" hidden>
-          <div class="upload-widget">
-            <button class="dropzone" type="button" id="choose-file" aria-describedby="upload-limits upload-error">
-              <span class="drop-icon">${icon('upload', 26)}</span>
-              <strong>Arraste o arquivo ZIP aqui</strong>
-              <span class="muted">ou <span class="file-trigger">selecione um arquivo</span></span>
-              <span class="upload-limits" id="upload-limits">.ZIP <span>·</span> ATÉ 50 MB</span>
-            </button>
-            <div class="selected-file" id="selected-file" hidden>
-              <span class="drop-icon">${icon('file', 26)}</span>
-              <strong id="file-name"></strong>
-              <span class="muted" id="file-size"></span>
-              <button class="link-button" type="button" id="remove-file">${icon('close', 15)} Remover arquivo</button>
+          <div class="fields">
+            <div>
+              <label for="repository-url">URL do repositório <span class="required" aria-hidden="true">*</span></label>
+              <input id="repository-url" name="repositoryUrl" type="url" required autocapitalize="none" spellcheck="false" placeholder="https://github.com/organizacao/repositorio" aria-describedby="repository-hint repository-error">
+              <p class="field-hint" id="repository-hint">Cole a URL da página principal do repositório.</p>
+              <p class="error repository-error" id="repository-error" role="alert" hidden></p>
             </div>
           </div>
-          <p class="error" id="upload-error" role="alert" hidden></p>
         </section>
       </div>
       <footer class="form-actions">
-        <p class="field-note"><span class="required" aria-hidden="true">*</span> Nome e arquivo são obrigatórios.</p>
+        <p class="field-note"><span class="required" aria-hidden="true">*</span> Nome e URL do repositório são obrigatórios.</p>
         <div class="action-buttons">
           <a class="button secondary" href="#aplicacoes">Cancelar</a>
-          <button class="button primary" type="submit">Cadastrar aplicação ${icon('right', 18)}</button>
+          <button class="button primary" type="submit">${submitLabel} ${icon('right', 18)}</button>
         </div>
       </footer>
       <p class="error save-error" id="save-error" role="alert" hidden></p>
-    </form>`);
+    </form>`, title);
 
-  wireRegistration();
+  wireRegistration(application, submitLabel);
 }
 
-function wireRegistration() {
+function githubRepository(value) {
+  if (!value) return null;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || !['github.com', 'www.github.com'].includes(url.host)
+    || url.username || url.password) return null;
+
+  const match = url.pathname.match(/^\/([a-z0-9][a-z0-9_-]*)\/([a-z0-9._-]+)\/?$/i);
+  if (!match) return null;
+
+  const [, owner, path] = match;
+  const repository = path.replace(/(?:\.git)+$/i, '');
+  if (!repository || repository === '.' || repository === '..') return null;
+  return { url: 'https://github.com/' + owner + '/' + repository, name: owner + '/' + repository };
+}
+
+function wireRegistration(application, submitLabel) {
   const form = document.querySelector('#application-form');
-  const fileInput = document.querySelector('#project-file');
-  const dropzone = document.querySelector('#choose-file');
-  const selected = document.querySelector('#selected-file');
-  const uploadError = document.querySelector('#upload-error');
+  const repositoryError = document.querySelector('#repository-error');
   const saveError = document.querySelector('#save-error');
   const submit = form.querySelector('[type="submit"]');
   const name = form.elements.applicationName;
   const description = form.elements.description;
-  let projectFile = null;
-  let selectionVersion = 0;
-  let validating = false;
+  const repositoryUrl = form.elements.repositoryUrl;
   let saving = false;
 
   description.addEventListener('input', () => {
-    document.querySelector('#description-count').textContent = `${description.value.length} / 300`;
+    document.querySelector('#description-count').textContent = description.value.length + ' / 300';
   });
   name.addEventListener('input', () => name.setCustomValidity(''));
-  dropzone.addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', () => {
-    setFile(fileInput.files);
-    fileInput.value = '';
+  repositoryUrl.addEventListener('input', () => {
+    repositoryUrl.removeAttribute('aria-invalid');
+    repositoryError.hidden = true;
   });
-  for (const eventName of ['dragover', 'dragleave', 'drop']) {
-    dropzone.addEventListener(eventName, (event) => {
-      event.preventDefault();
-      dropzone.classList.toggle('dragging', event.type === 'dragover');
-      if (event.type === 'drop') setFile(event.dataTransfer.files);
-    });
-  }
-  document.querySelector('#remove-file').addEventListener('click', () => {
-    if (saving) return;
-    projectFile = null;
-    selected.hidden = true;
-    dropzone.hidden = false;
-    dropzone.focus();
-  });
-
-  async function setFile(files) {
-    if (!files.length || saving) return;
-    const version = ++selectionVersion;
-    const file = files[0];
-    validating = true;
-    submit.disabled = true;
-    uploadError.hidden = true;
-    let error;
-
-    try {
-      if (files.length !== 1) error = 'Selecione apenas um arquivo ZIP.';
-      else if (!file.name.toLowerCase().endsWith('.zip')) error = 'Selecione um arquivo com extensão .zip.';
-      else if (file.size > maxFileSize) error = 'O arquivo deve ter até 50 MB.';
-      else {
-        const bytes = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-        const signature = bytes[2] * 256 + bytes[3];
-        if (bytes[0] !== 0x50 || bytes[1] !== 0x4b || ![0x0304, 0x0506].includes(signature)) {
-          error = 'O arquivo selecionado não parece ser um ZIP válido.';
-        }
-      }
-    } catch {
-      error = 'Não foi possível ler o arquivo. Selecione-o novamente.';
-    }
-    if (version !== selectionVersion) return;
-    validating = false;
-    submit.disabled = false;
-    if (error) {
-      uploadError.textContent = error;
-      uploadError.hidden = false;
-      return;
-    }
-
-    projectFile = file;
-    const focusedDropzone = document.activeElement === dropzone;
-    document.querySelector('#file-name').textContent = file.name;
-    document.querySelector('#file-size').textContent = formatSize(file.size);
-    selected.hidden = false;
-    dropzone.hidden = true;
-    if (focusedDropzone) document.querySelector('#remove-file').focus();
-  }
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (validating || saving) return;
+    if (saving) return;
     saveError.hidden = true;
+
     const applicationName = name.value.trim();
     if (!applicationName) {
       name.setCustomValidity('Informe o nome da aplicação.');
       name.reportValidity();
       return;
     }
-    if (!projectFile) {
-      uploadError.textContent = 'Adicione o arquivo ZIP do projeto.';
-      uploadError.hidden = false;
-      dropzone.focus();
+    const repository = githubRepository(repositoryUrl.value);
+    if (!repository) {
+      repositoryError.textContent = 'Informe uma URL no formato https://github.com/organizacao/repositorio.';
+      repositoryError.hidden = false;
+      repositoryUrl.setAttribute('aria-invalid', 'true');
+      repositoryUrl.focus();
       return;
     }
 
     saving = true;
     submit.disabled = true;
-    submit.textContent = 'Cadastrando…';
+    submit.textContent = 'Salvando…';
+
     try {
-      await accessApplications('readwrite', (store) => store.add({
-        id: crypto.randomUUID(),
+      const record = {
+        ...(application ?? { id: crypto.randomUUID(), createdAt: Date.now() }),
         name: applicationName,
         description: description.value.trim(),
-        file: projectFile,
-        createdAt: Date.now(),
-      }));
+        repositoryUrl: repository.url,
+      };
+      await accessApplications('readwrite', (store) => application ? store.put(record) : store.add(record));
       if (!form.isConnected) return;
-      notice = 'Aplicação cadastrada com sucesso.';
+      notice = application ? 'Repositório vinculado com sucesso.' : 'Aplicação cadastrada com sucesso.';
       navigate('aplicacoes');
     } catch {
-      saveError.textContent = 'Não foi possível salvar a aplicação neste navegador. Verifique o espaço disponível e tente novamente.';
+      saveError.textContent = 'Não foi possível salvar a aplicação neste navegador. Tente novamente.';
       saveError.hidden = false;
     } finally {
       saving = false;
       submit.disabled = false;
-      submit.innerHTML = `Cadastrar aplicação ${icon('right', 18)}`;
+      submit.innerHTML = submitLabel + ' ' + icon('right', 18);
     }
   });
 }
 
-function formatSize(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  const formatter = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
-  if (bytes < 1024 * 1024) return `${formatter.format(bytes / 1024)} KB`;
-  return `${formatter.format(bytes / (1024 * 1024))} MB`;
+async function renderRepositoryLink(id) {
+  const title = 'Vincular repositório';
+  document.title = title + ' | InfraCode';
+  shell('aplicacoes', '<p class="muted">Carregando aplicação…</p>', title);
+  const content = document.querySelector('#workspace-content');
+  try {
+    const application = await accessApplications('readonly', (store) => store.get(id));
+    if (!content.isConnected) return;
+    if (application && !githubRepository(application.repositoryUrl)) renderRegistration(application);
+    else navigate('aplicacoes');
+  } catch {
+    if (content.isConnected) content.innerHTML = '<p class="error" role="alert">Não foi possível carregar a aplicação.</p>';
+  }
 }
 
 async function renderApplications() {
@@ -379,7 +342,7 @@ async function renderApplications() {
     if (!applications.length) {
       list.innerHTML = `
         <div class="panel empty-state">
-          <span class="drop-icon">${icon('box', 27)}</span>
+          <span class="empty-icon">${icon('box', 27)}</span>
           <h2>Nenhuma aplicação cadastrada</h2>
           <p>Adicione seu primeiro projeto ao workspace.</p>
           <a class="button secondary" href="#nova-aplicacao">${icon('plus', 18)} Cadastrar aplicação</a>
@@ -388,30 +351,21 @@ async function renderApplications() {
     }
 
     applications.sort((first, second) => second.createdAt - first.createdAt);
-    list.innerHTML = `<ul class="application-list">${applications.map((application) => `
-      <li class="panel application-row">
-        <span class="panel-icon">${icon('box', 21)}</span>
-        <div class="application-info">
-          <h2>${escapeHtml(application.name)}</h2>
-          ${application.description ? `<p>${escapeHtml(application.description)}</p>` : ''}
-          <small>${escapeHtml(application.file.name)} · ${formatSize(application.file.size)}</small>
-        </div>
-        <button class="button secondary download-button" type="button" data-download="${escapeHtml(application.id)}">${icon('download', 17)} Baixar ZIP</button>
-      </li>`).join('')}</ul>`;
-
-    list.addEventListener('click', (event) => {
-      const button = event.target.closest('[data-download]');
-      if (!button) return;
-      const application = applications.find(({ id }) => id === button.dataset.download);
-      if (!application) return;
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(application.file);
-      link.download = application.file.name;
-      list.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    });
+    list.innerHTML = `<ul class="application-list">${applications.map((application) => {
+      const repository = githubRepository(application.repositoryUrl);
+      return `
+        <li class="panel application-row">
+          <span class="panel-icon">${icon('github', 21)}</span>
+          <div class="application-info">
+            <h2>${escapeHtml(application.name)}</h2>
+            ${application.description ? `<p>${escapeHtml(application.description)}</p>` : ''}
+            <small>${repository ? escapeHtml(repository.name) : 'Repositório GitHub pendente'}</small>
+          </div>
+          ${repository
+            ? `<a class="button secondary repository-action" href="${escapeHtml(repository.url)}" target="_blank" rel="noopener noreferrer">Ver no GitHub ${icon('external', 17)}</a>`
+            : `<a class="button secondary repository-action" href="#repositorio/${encodeURIComponent(application.id)}">Vincular GitHub ${icon('right', 17)}</a>`}
+        </li>`;
+    }).join('')}</ul>`;
   } catch {
     list.innerHTML = '<p class="error" role="alert">Não foi possível carregar as aplicações neste navegador.</p>';
   }
@@ -425,8 +379,9 @@ function render() {
   } else if (view === 'aplicacoes') {
     document.title = 'Aplicações | InfraCode';
     renderApplications();
+  } else if (view.startsWith('repositorio/')) {
+    renderRepositoryLink(view.slice('repositorio/'.length));
   } else {
-    document.title = 'Nova aplicação | InfraCode';
     renderRegistration();
   }
 }
