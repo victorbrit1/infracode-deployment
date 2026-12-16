@@ -3,7 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node front/server.mjs",
-    "start": "node front/server.mjs"
+    "dev": "node back/server.mjs",
+    "start": "node back/server.mjs",
+    "db:check": "node back/db-check.mjs",
+    "test": "node --test back/auth.test.mjs"
+  },
+  "dependencies": {
+    "mysql2": "^3.26.7"
   }
 }

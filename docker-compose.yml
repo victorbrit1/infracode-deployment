@@ -1,0 +1,98 @@
+services:
+  db:
+    image: mysql:8.0
+    container_name: infracode-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-Root@2026}
+      MYSQL_DATABASE: ${DB_NAME:-infracode}
+      MYSQL_USER: ${DB_USER:-infracode_app}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-InfraCode@2026}
+    ports:
+      # Se a porta 3306 já estiver em uso no Windows, troque para "3307:3306"
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+
+  back:
+    image: node:24-alpine
+    container_name: infracode-back
+    restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 5173
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-infracode}
+      DB_USER: ${DB_USER:-infracode_app}
+      DB_PASSWORD: ${DB_PASSWORD:-InfraCode@2026}
+    volumes:
+      - ./package.json:/app/package.json:ro
+      - ./package-lock.json:/app/package-lock.json:ro
+      - ./back:/app/back:ro
+      - ./front:/app/front:ro
+      - back_node_modules:/app/node_modules
+    command: sh -c "npm ci --omit=dev && node back/server.mjs"
+    ports:
+      - "3000:5173"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  front:
+    image: nginx:alpine
+    container_name: infracode-front
+    restart: unless-stopped
+    depends_on:
+      back:
+        condition: service_healthy
+    ports:
+      - "5173:80"
+    volumes:
+      - ./front:/usr/share/nginx/html:ro
+    configs:
+      - source: nginx_conf
+        target: /etc/nginx/conf.d/default.conf
+
+configs:
+  nginx_conf:
+    content: |
+      server {
+        listen 80;
+        server_name _;
+
+        root /usr/share/nginx/html;
+        index index.html;
+
+        location /api/ {
+          proxy_pass http://back:5173;
+          proxy_http_version 1.1;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Real-IP $$remote_addr;
+          proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $$scheme;
+        }
+
+        location / {
+          try_files $$uri $$uri/ /index.html;
+        }
+      }
+
+volumes:
+  mysql_data:
+  back_node_modules:

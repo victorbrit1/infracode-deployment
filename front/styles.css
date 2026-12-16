@@ -125,8 +125,33 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
 .password-field input { padding-right: 48px; }
 .password-field .icon-button { position: absolute; top: 7px; right: 7px; }
 .login-content .error { margin-top: 11px; }
+.auth-loading {
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: 24px;
+}
+.auth-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.auth-checkbox input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--orange);
+  cursor: pointer;
+}
 .login-submit { justify-content: space-between; width: 100%; min-height: 47px; margin-top: 23px; }
-.demo-hint {
+.demo-hint, .auth-switch {
   display: flex;
   justify-content: space-between;
   gap: 8px 16px;
@@ -137,7 +162,11 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
   padding-top: 17px;
   border-top: 1px solid var(--line);
 }
-.demo-hint .link-button { font-size: inherit; }
+.demo-hint + .auth-switch {
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.demo-hint .link-button, .auth-switch .link-button { font-size: inherit; }
 .login-footer { font-size: 12px; color: var(--quiet); }
 .login-footer span { padding: 0 3px; }
 .login-visual {
@@ -226,6 +255,8 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
 .sidebar-nav a:hover { background: #ffffff0a; color: var(--text); }
 .sidebar-nav a[aria-current="page"] { background: #f9731616; color: var(--peach); border-color: #f9731638; }
 .account { margin-top: auto; padding: 12px 0 0 4px; border-top: 1px solid var(--line); }
+.account-meta { min-width: 0; flex: 1; }
+.account-meta strong, .account-meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-avatar { display: grid; place-items: center; width: 31px; height: 31px; flex: none; border-radius: 50%; background: #253650; color: #dce9fd; font-weight: 800; font-size: 12px; }
 .account .icon-button { margin-left: auto; flex: none; }
 
