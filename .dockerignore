@@ -1,8 +1,15 @@
 node_modules
 .git
+.gitignore
 .env
+.env.*
 data
 *.db
 *.db-wal
 *.db-shm
-back/auth.test.mjs
+*.log
+src/tests
+database
+docker-compose.yml
+.vscode
+.idea

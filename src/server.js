@@ -1,0 +1,96 @@
+'use strict';
+
+require('dotenv').config();
+
+const path = require('path');
+const express = require('express');
+const cors = require('cors');
+const defaultModels = require('./models');
+const { createAuthController } = require('./controllers/authController');
+const { createAuthRoutes } = require('./routes/authRoutes');
+
+const FRONT_DIR = path.resolve(__dirname, '..', 'front');
+
+function createApp({
+  models = defaultModels,
+  sessionTtlMs,
+  rememberSessionTtlMs,
+  frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://127.0.0.1:5173',
+} = {}) {
+  const app = express();
+  const authController = createAuthController(models, { sessionTtlMs, rememberSessionTtlMs });
+  const authRoutes = createAuthRoutes(authController);
+
+  app.use(
+    cors({
+      origin: frontendOrigin,
+      credentials: true,
+    }),
+  );
+  app.use(express.json({ limit: '10kb' }));
+
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
+
+  const healthHandler = async (req, res) => {
+    await models.sequelize.authenticate();
+    return res.json({ status: 'ok', ok: true, database: 'mysql' });
+  };
+
+  app.get('/health', healthHandler);
+  app.get('/api/health', healthHandler);
+  app.use('/api/auth', authRoutes);
+
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
+
+  app.use(express.static(FRONT_DIR));
+
+  app.use((req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
+
+  app.use((err, req, res, next) => {
+    if (err.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: 'JSON inválido.' });
+    }
+    if (err.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Corpo da requisição excede o limite permitido.' });
+    }
+    console.error(err);
+    return res.status(500).json({ error: 'Erro interno ao processar a requisição.' });
+  });
+
+  return { app, authController };
+}
+
+async function startServer({
+  port = Number(process.env.PORT || 3000),
+  host = process.env.HOST || '127.0.0.1',
+  models = defaultModels,
+  seedDemo = true,
+} = {}) {
+  await models.sequelize.authenticate();
+
+  const { app, authController } = createApp({ models });
+  if (seedDemo) {
+    await authController.ensureDemoUser();
+  }
+
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(port, host, () => resolve(instance));
+  });
+
+  console.log(`InfraCode API disponível em http://${host}:${port}`);
+  return { app, server, authController };
+}
+
+if (require.main === module) {
+  startServer().catch((error) => {
+    console.error('Não foi possível conectar ao MySQL. Confira o .env e se o MySQL está rodando.');
+    console.error(error.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { createApp, startServer };

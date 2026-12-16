@@ -1,14 +1,23 @@
 {
   "name": "infracode-deployment",
   "private": true,
-  "type": "module",
   "scripts": {
-    "dev": "node back/server.mjs",
-    "start": "node back/server.mjs",
-    "db:check": "node back/db-check.mjs",
-    "test": "node --test back/auth.test.mjs"
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "front": "node front/server.mjs",
+    "db:create": "sequelize-cli db:create",
+    "db:migrate": "sequelize-cli db:migrate",
+    "db:seed": "sequelize-cli db:seed:all",
+    "test": "node --test src/tests/auth.test.js"
   },
   "dependencies": {
-    "mysql2": "^3.26.7"
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "mysql2": "^3.27.0",
+    "sequelize": "^6.37.8"
+  },
+  "devDependencies": {
+    "sequelize-cli": "^6.6.5"
   }
 }
