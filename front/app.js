@@ -26,7 +26,6 @@ const demoEmail = 'demo@infracode.dev';
 const demoPassword = 'infracode-demo';
 let currentUser = null;
 let authChecked = false;
-let databasePromise;
 let notice = '';
 
 async function apiRequest(path, options = {}) {
@@ -51,29 +50,6 @@ async function restoreSession() {
   } finally {
     authChecked = true;
   }
-}
-
-function database() {
-  databasePromise ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('infracode', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('applications', { keyPath: 'id' });
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  }).catch((error) => {
-    databasePromise = undefined;
-    throw error;
-  });
-  return databasePromise;
-}
-
-async function accessApplications(mode, action) {
-  const db = await database();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction('applications', mode);
-    const request = action(transaction.objectStore('applications'));
-    transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = () => reject(transaction.error);
-  });
 }
 
 function navigate(view) {
@@ -383,23 +359,40 @@ function wireRegistration(application, submitLabel) {
     submit.textContent = 'Salvando…';
 
     try {
-      const record = {
-        ...(application ?? { id: crypto.randomUUID(), createdAt: Date.now() }),
+      const payload = {
         name: applicationName,
         description: description.value.trim(),
         repositoryUrl: repository.url,
       };
-      await accessApplications('readwrite', (store) => application ? store.put(record) : store.add(record));
+      const result = application
+        ? await apiRequest(`/api/applications/${encodeURIComponent(application.id)}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          })
+        : await apiRequest('/api/applications', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+
       if (!form.isConnected) return;
+      if (!result.ok) {
+        saveError.textContent = result.data?.error || 'Não foi possível salvar a aplicação no servidor. Tente novamente.';
+        saveError.hidden = false;
+        return;
+      }
+
       notice = application ? 'Repositório vinculado com sucesso.' : 'Aplicação cadastrada com sucesso.';
       navigate('aplicacoes');
     } catch {
-      saveError.textContent = 'Não foi possível salvar a aplicação neste navegador. Tente novamente.';
+      if (!form.isConnected) return;
+      saveError.textContent = 'Não foi possível salvar a aplicação no servidor. Tente novamente.';
       saveError.hidden = false;
     } finally {
       saving = false;
-      submit.disabled = false;
-      submit.innerHTML = submitLabel + ' ' + icon('right', 18);
+      if (form.isConnected) {
+        submit.disabled = false;
+        submit.innerHTML = submitLabel + ' ' + icon('right', 18);
+      }
     }
   });
 }
@@ -410,8 +403,13 @@ async function renderRepositoryLink(id) {
   shell('aplicacoes', '<p class="muted">Carregando aplicação…</p>', title);
   const content = document.querySelector('#workspace-content');
   try {
-    const application = await accessApplications('readonly', (store) => store.get(id));
+    const result = await apiRequest(`/api/applications/${encodeURIComponent(id)}`, { method: 'GET' });
     if (!content.isConnected) return;
+    if (!result.ok) {
+      content.innerHTML = `<p class="error" role="alert">${escapeHtml(result.data?.error || 'Não foi possível carregar a aplicação.')}</p>`;
+      return;
+    }
+    const application = result.data;
     if (application && !githubRepository(application.repositoryUrl)) renderRegistration(application);
     else navigate('aplicacoes');
   } catch {
@@ -422,7 +420,7 @@ async function renderRepositoryLink(id) {
 async function renderApplications() {
   shell('aplicacoes', `
     <header class="page-intro list-intro">
-      <div><h1>Aplicações</h1><p>Consulte os projetos cadastrados neste navegador.</p></div>
+      <div><h1>Aplicações</h1><p>Consulte os projetos cadastrados no workspace.</p></div>
       <a class="button primary" href="#nova-aplicacao">${icon('plus', 18)} Nova aplicação</a>
     </header>
     <p class="success" role="status" ${notice ? '' : 'hidden'}>${icon('check', 18)} ${escapeHtml(notice)}</p>
@@ -431,8 +429,14 @@ async function renderApplications() {
   const list = document.querySelector('#application-list');
 
   try {
-    const applications = await accessApplications('readonly', (store) => store.getAll());
+    const result = await apiRequest('/api/applications', { method: 'GET' });
     if (!list.isConnected) return;
+    if (!result.ok) {
+      list.innerHTML = `<p class="error" role="alert">${escapeHtml(result.data?.error || 'Não foi possível carregar as aplicações do servidor.')}</p>`;
+      return;
+    }
+
+    const applications = Array.isArray(result.data) ? result.data : [];
     if (!applications.length) {
       list.innerHTML = `
         <div class="panel empty-state">
@@ -444,7 +448,7 @@ async function renderApplications() {
       return;
     }
 
-    applications.sort((first, second) => second.createdAt - first.createdAt);
+    applications.sort((first, second) => new Date(second.createdAt) - new Date(first.createdAt));
     list.innerHTML = `<ul class="application-list">${applications.map((application) => {
       const repository = githubRepository(application.repositoryUrl);
       return `
@@ -461,7 +465,7 @@ async function renderApplications() {
         </li>`;
     }).join('')}</ul>`;
   } catch {
-    list.innerHTML = '<p class="error" role="alert">Não foi possível carregar as aplicações neste navegador.</p>';
+    if (list.isConnected) list.innerHTML = '<p class="error" role="alert">Não foi possível carregar as aplicações do servidor.</p>';
   }
 }
 

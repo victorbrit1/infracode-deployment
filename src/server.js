@@ -2,6 +2,7 @@
 
 require('dotenv').config();
 
+const applicationRoutes = require('./routes/applicationRoutes');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
@@ -43,6 +44,7 @@ function createApp({
   app.get('/health', healthHandler);
   app.get('/api/health', healthHandler);
   app.use('/api/auth', authRoutes);
+  app.use('/api/applications', applicationRoutes);
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 
