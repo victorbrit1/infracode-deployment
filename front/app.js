@@ -173,7 +173,7 @@ function renderAuth(mode = 'login') {
       }
 
       currentUser = result.data.user;
-      navigate('nova-aplicacao');
+      navigate('aplicacoes');
     } catch {
       if (!form.isConnected) return;
       error.textContent = 'Não foi possível conectar ao servidor. Tente novamente.';
@@ -488,17 +488,17 @@ function render() {
   }
 
   if (view === 'login' || view === 'cadastro') {
-    navigate('nova-aplicacao');
+    navigate('aplicacoes');
     return;
   }
 
-  if (view === 'aplicacoes') {
-    document.title = 'Aplicações | InfraCode';
-    renderApplications();
+  if (view === 'nova-aplicacao') {
+    renderRegistration();
   } else if (view.startsWith('repositorio/')) {
     renderRepositoryLink(view.slice('repositorio/'.length));
   } else {
-    renderRegistration();
+    document.title = 'Aplicações | InfraCode';
+    renderApplications();
   }
 }
 
