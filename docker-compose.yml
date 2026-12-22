@@ -8,9 +8,7 @@ services:
       MYSQL_DATABASE: ${DB_NAME}
       MYSQL_USER: ${DB_USER}
       MYSQL_PASSWORD: ${DB_PASSWORD}
-    ports:
-      # Usa 3307 no host por padrão para não conflitar com um MySQL local na 3306
-      - "${DB_EXTERNAL_PORT:-3307}:3306"
+    # MySQL acessível apenas pela rede interna do Compose em db:3306.
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -55,8 +53,7 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       FRONTEND_ORIGIN: http://localhost:5173
-    ports:
-      - "3001:3000"
+    # A API recebe as requisições do Nginx pela rede interna em back:3000.
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
@@ -72,6 +69,7 @@ services:
       back:
         condition: service_healthy
     ports:
+      # Única porta publicada na VPS; o Nginx encaminha /api/ para o back.
       - "5173:80"
     volumes:
       - ./src/front:/usr/share/nginx/html:ro
