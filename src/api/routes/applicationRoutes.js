@@ -9,6 +9,7 @@ router.post('/', applicationController.create);
 router.get('/', applicationController.list);
 router.get('/:id', applicationController.show);
 router.put('/:id', applicationController.update);
+router.put('/:id/deploy-config', applicationController.configureDeploy);
 router.delete('/:id', applicationController.remove);
 
 module.exports = router;

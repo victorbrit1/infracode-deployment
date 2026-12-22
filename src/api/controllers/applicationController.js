@@ -1,5 +1,6 @@
 const { Application } = require('../models');
 const { validateApplication } = require('../utils/validation');
+const { validateDeploymentSettings } = require('../utils/deployment');
 
 // createdAt em milissegundos, igual ao Date.now() que o front usa para ordenar
 const serialize = (application) => ({
@@ -7,10 +8,26 @@ const serialize = (application) => ({
   name: application.name,
   description: application.description,
   repositoryUrl: application.repositoryUrl,
+  deploymentBranch: application.deploymentBranch,
+  deploymentPort: application.deploymentPort,
   createdAt: new Date(application.createdAt).getTime(),
 });
 
 module.exports = {
+  async configureDeploy(req, res) {
+    const application = await Application.findOne({
+      where: { id: req.params.id, userId: req.user.id },
+    });
+    if (!application) return res.status(404).json({ error: 'Aplicação não encontrada.' });
+    if (!application.repositoryUrl) {
+      return res.status(400).json({ error: 'Vincule um repositório antes de configurar o deploy.' });
+    }
+    const { errors, data } = validateDeploymentSettings(req.body);
+    if (Object.keys(errors).length) return res.status(400).json({ errors });
+    await application.update(data);
+    return res.json(serialize(application));
+  },
+
   async remove(req, res) {
     const application = await Application.findOne({
       where: { id: req.params.id, userId: req.user.id },

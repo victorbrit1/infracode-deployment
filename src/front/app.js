@@ -417,6 +417,73 @@ async function renderRepositoryLink(id) {
   }
 }
 
+async function renderDeploy(id) {
+  document.title = 'Configurar deploy | InfraCode';
+  shell('aplicacoes', '<p class="muted">Carregando configuração…</p>', 'Deploy');
+  const content = document.querySelector('#workspace-content');
+  try {
+    const result = await apiRequest(`/api/applications/${encodeURIComponent(id)}`);
+    if (!content.isConnected) return;
+    if (!result.ok) throw new Error(result.data?.error || 'Não foi possível carregar a aplicação.');
+    const application = result.data;
+    const repository = githubRepository(application.repositoryUrl);
+    if (!repository) {
+      content.innerHTML = '<p class="error" role="alert">Vincule um repositório GitHub antes de configurar o deploy.</p><a class="button secondary" href="#aplicacoes">Voltar</a>';
+      return;
+    }
+    content.innerHTML = `
+      <header class="page-intro">
+        <a class="back-link" href="#aplicacoes">${icon('left', 16)} Voltar para aplicações</a>
+        <h1>Configurar deploy</h1>
+        <p>${escapeHtml(application.name)} · ${escapeHtml(repository.name)}</p>
+      </header>
+      <form id="deploy-form">
+        <section class="panel details-panel">
+          <header class="panel-header"><div class="panel-icon">${icon('box', 21)}</div><div><h2>Configuração da aplicação</h2><p>O repositório deverá conter um Dockerfile na raiz.</p></div></header>
+          <div class="fields">
+            <div><label for="deploy-branch">Branch</label><input id="deploy-branch" name="branch" required maxlength="255" spellcheck="false" autocapitalize="none" value="${escapeHtml(application.deploymentBranch || 'main')}" placeholder="main"></div>
+            <div><label for="deploy-port">Porta interna da aplicação</label><input id="deploy-port" name="port" type="number" min="1" max="65535" step="1" required value="${escapeHtml(application.deploymentPort || 3000)}" aria-describedby="deploy-port-hint"><p class="field-hint" id="deploy-port-hint">Porta em que a aplicação escuta dentro do container. A porta pública será definida na etapa de publicação.</p></div>
+          </div>
+        </section>
+        <p class="field-hint">Nesta etapa, você pode salvar a configuração. A execução do deploy ainda não está disponível.</p>
+        <footer class="form-actions"><a class="button secondary" href="#aplicacoes">Cancelar</a><button class="button primary" type="submit">Salvar configuração</button></footer>
+        <p class="error save-error" id="deploy-error" role="alert" hidden></p>
+      </form>`;
+    const form = document.querySelector('#deploy-form');
+    const button = form.querySelector('[type="submit"]');
+    const error = document.querySelector('#deploy-error');
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (button.disabled) return;
+      button.disabled = true;
+      button.textContent = 'Salvando…';
+      error.hidden = true;
+      try {
+        const saved = await apiRequest(`/api/applications/${encodeURIComponent(id)}/deploy-config`, {
+          method: 'PUT',
+          body: JSON.stringify({ branch: form.elements.branch.value.trim(), port: Number(form.elements.port.value) }),
+        });
+        if (!form.isConnected) return;
+        if (!saved.ok) throw new Error(saved.data?.error || Object.values(saved.data?.errors || {}).join(' ') || 'Não foi possível salvar a configuração.');
+        notice = 'Configuração de deploy salva com sucesso.';
+        navigate('aplicacoes');
+      } catch (failure) {
+        if (form.isConnected) {
+          error.textContent = failure.message || 'Não foi possível conectar ao servidor.';
+          error.hidden = false;
+        }
+      } finally {
+        if (form.isConnected) {
+          button.disabled = false;
+          button.textContent = 'Salvar configuração';
+        }
+      }
+    });
+  } catch (failure) {
+    if (content.isConnected) content.innerHTML = `<p class="error" role="alert">${escapeHtml(failure.message)}</p><a class="button secondary" href="#aplicacoes">Voltar</a>`;
+  }
+}
+
 async function renderApplications() {
   shell('aplicacoes', `
     <header class="page-intro list-intro">
@@ -461,6 +528,7 @@ async function renderApplications() {
             <small>${repository ? escapeHtml(repository.name) : 'Repositório GitHub pendente'}</small>
           </div>
           <div class="application-actions">
+          ${repository ? `<a class="button primary" href="#deploy/${encodeURIComponent(application.id)}">Deploy ${icon('right', 17)}</a>` : '<button class="button primary" type="button" disabled title="Vincule um repositório GitHub primeiro">Deploy</button>'}
           ${repository
             ? `<a class="button secondary repository-action" href="${escapeHtml(repository.url)}" target="_blank" rel="noopener noreferrer">Ver no GitHub ${icon('external', 17)}</a>`
             : `<a class="button secondary repository-action" href="#repositorio/${encodeURIComponent(application.id)}">Vincular GitHub ${icon('right', 17)}</a>`}
@@ -527,6 +595,8 @@ function render() {
 
   if (view === 'nova-aplicacao') {
     renderRegistration();
+  } else if (view.startsWith('deploy/')) {
+    renderDeploy(view.slice('deploy/'.length));
   } else if (view.startsWith('repositorio/')) {
     renderRepositoryLink(view.slice('repositorio/'.length));
   } else if (view.startsWith('editar-aplicacao/')) {
