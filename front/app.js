@@ -22,33 +22,34 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => (
 })[character]);
 
 const app = document.querySelector('#app');
-const sessionKey = 'infracode-demo-session';
 const demoEmail = 'demo@infracode.dev';
 const demoPassword = 'infracode-demo';
-let databasePromise;
+let currentUser = null;
+let authChecked = false;
 let notice = '';
 
-function database() {
-  databasePromise ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('infracode', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('applications', { keyPath: 'id' });
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  }).catch((error) => {
-    databasePromise = undefined;
-    throw error;
+async function apiRequest(path, options = {}) {
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    headers: {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...options.headers,
+    },
+    ...options,
   });
-  return databasePromise;
+  const data = await response.json().catch(() => ({}));
+  return { ok: response.ok, status: response.status, data };
 }
 
-async function accessApplications(mode, action) {
-  const db = await database();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction('applications', mode);
-    const request = action(transaction.objectStore('applications'));
-    transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = () => reject(transaction.error);
-  });
+async function restoreSession() {
+  try {
+    const result = await apiRequest('/api/auth/me', { method: 'GET' });
+    currentUser = result.ok && result.data?.authenticated && result.data?.user ? result.data.user : null;
+  } catch {
+    currentUser = null;
+  } finally {
+    authChecked = true;
+  }
 }
 
 function navigate(view) {
@@ -57,29 +58,47 @@ function navigate(view) {
   else location.hash = hash;
 }
 
-function renderLogin() {
+function renderAuth(mode = 'login') {
+  const isRegister = mode === 'register';
+  const submitLabel = isRegister ? 'Criar conta e entrar' : 'Entrar no workspace';
   app.innerHTML = `
     <main class="login">
       <section class="login-main">
         ${brand()}
         <div class="login-content">
           <div class="login-icon">${icon('logo', 23)}</div>
-          <h1>Acesse seu workspace</h1>
-          <p class="muted">Entre para cadastrar e gerenciar suas aplicações.</p>
+          <h1>${isRegister ? 'Crie sua conta' : 'Acesse seu workspace'}</h1>
+          <p class="muted">${isRegister ? 'Cadastre-se para persistir seu acesso e gerenciar suas aplicações.' : 'Entre para cadastrar e gerenciar suas aplicações.'}</p>
           <form id="login-form">
+            ${isRegister ? `
+              <label for="name">Nome</label>
+              <input id="name" name="name" required minlength="2" maxlength="80" autocomplete="name" placeholder="Seu nome">
+            ` : ''}
             <label for="email">E-mail</label>
             <input id="email" name="email" required type="email" autocomplete="username" placeholder="voce@empresa.com">
             <label for="password">Senha</label>
             <div class="password-field">
-              <input id="password" name="password" required type="password" autocomplete="current-password" placeholder="Digite sua senha">
+              <input id="password" name="password" required ${isRegister ? 'minlength="6" maxlength="128" autocomplete="new-password"' : 'autocomplete="current-password"'} type="password" placeholder="${isRegister ? 'Mínimo de 6 caracteres' : 'Digite sua senha'}">
               <button type="button" class="icon-button" id="show-password" aria-label="Mostrar senha">${icon('eye')}</button>
             </div>
+            ${isRegister ? '' : `
+              <label class="auth-checkbox">
+                <input id="remember" name="remember" type="checkbox" checked>
+                <span>Manter sessão conectada neste navegador</span>
+              </label>
+            `}
             <p class="error" id="login-error" role="alert" hidden></p>
-            <button class="button primary login-submit" type="submit">Entrar no workspace ${icon('right', 18)}</button>
+            <button class="button primary login-submit" type="submit">${submitLabel} ${icon('right', 18)}</button>
           </form>
-          <div class="demo-hint">
-            <span>Ambiente de demonstração</span>
-            <button type="button" class="link-button" id="fill-demo">Usar credenciais demo</button>
+          ${isRegister ? '' : `
+            <div class="demo-hint">
+              <span>Ambiente de demonstração</span>
+              <button type="button" class="link-button" id="fill-demo">Usar credenciais demo</button>
+            </div>
+          `}
+          <div class="auth-switch">
+            <span>${isRegister ? 'Já possui uma conta?' : 'Ainda não tem conta?'}</span>
+            <button type="button" class="link-button" id="switch-auth-mode">${isRegister ? 'Entrar no workspace' : 'Criar conta'}</button>
           </div>
         </div>
         <footer class="login-footer">InfraCode <span>·</span> Workspace de aplicações</footer>
@@ -100,35 +119,81 @@ function renderLogin() {
 
   const form = document.querySelector('#login-form');
   const error = document.querySelector('#login-error');
+  const submit = form.querySelector('[type="submit"]');
+  const name = form.elements.name;
   const email = form.elements.email;
   const password = form.elements.password;
+  const remember = form.elements.remember;
   const toggle = document.querySelector('#show-password');
+  let submitting = false;
+
   toggle.addEventListener('click', () => {
     const show = password.type === 'password';
     password.type = show ? 'text' : 'password';
     toggle.innerHTML = icon(show ? 'eyeOff' : 'eye');
     toggle.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
   });
-  document.querySelector('#fill-demo').addEventListener('click', () => {
+
+  document.querySelector('#fill-demo')?.addEventListener('click', () => {
     email.value = demoEmail;
     password.value = demoPassword;
     error.hidden = true;
-    form.querySelector('[type="submit"]').focus();
+    submit.focus();
   });
-  form.addEventListener('submit', (event) => {
+
+  document.querySelector('#switch-auth-mode').addEventListener('click', () => {
+    navigate(isRegister ? 'login' : 'cadastro');
+  });
+
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (email.value.trim().toLowerCase() !== demoEmail || password.value !== demoPassword) {
-      error.textContent = 'Credenciais inválidas. Use as credenciais de demonstração para entrar.';
+    if (submitting) return;
+    error.hidden = true;
+    submitting = true;
+    submit.disabled = true;
+    submit.textContent = isRegister ? 'Criando conta…' : 'Entrando…';
+
+    try {
+      const endpoint = isRegister ? '/api/auth/register' : '/api/auth/login';
+      const payload = isRegister
+        ? { name: name.value.trim(), email: email.value.trim(), password: password.value, remember: true }
+        : { email: email.value.trim(), password: password.value, remember: Boolean(remember?.checked) };
+
+      const result = await apiRequest(endpoint, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+
+      if (!form.isConnected) return;
+
+      if (!result.ok || !result.data?.user) {
+        error.textContent = result.data?.error || 'Não foi possível concluir a autenticação.';
+        error.hidden = false;
+        return;
+      }
+
+      currentUser = result.data.user;
+      navigate('aplicacoes');
+    } catch {
+      if (!form.isConnected) return;
+      error.textContent = 'Não foi possível conectar ao servidor. Tente novamente.';
       error.hidden = false;
-      return;
+    } finally {
+      submitting = false;
+      if (form.isConnected) {
+        submit.disabled = false;
+        submit.innerHTML = `${submitLabel} ${icon('right', 18)}`;
+      }
     }
-    sessionStorage.setItem(sessionKey, 'active');
-    navigate('nova-aplicacao');
   });
 }
 
 function shell(view, content, currentPage) {
   const isNew = view === 'nova-aplicacao';
+  const displayName = currentUser?.name || 'Usuário';
+  const displayEmail = currentUser?.email || '';
+  const avatarLetter = (displayName || displayEmail || 'U').trim().charAt(0).toUpperCase();
+  const workspaceBadge = displayEmail === demoEmail ? 'Demonstração' : 'Conta ativa';
   app.innerHTML = `
     <div class="workspace">
       <aside class="sidebar">
@@ -136,7 +201,7 @@ function shell(view, content, currentPage) {
         <div class="sidebar-body">
           <div class="workspace-id">
             <span class="workspace-avatar">${icon('box', 18)}</span>
-            <div><strong>Meu workspace</strong><small>Demonstração</small></div>
+            <div><strong>Meu workspace</strong><small>${workspaceBadge}</small></div>
           </div>
           <nav class="sidebar-nav" aria-label="Workspace">
             <span class="nav-label">WORKSPACE</span>
@@ -145,8 +210,8 @@ function shell(view, content, currentPage) {
           </nav>
         </div>
         <div class="account">
-          <div class="account-avatar" aria-hidden="true">D</div>
-          <div><strong>Conta demo</strong><small>${demoEmail}</small></div>
+          <div class="account-avatar" aria-hidden="true">${escapeHtml(avatarLetter)}</div>
+          <div class="account-meta"><strong>${escapeHtml(displayName)}</strong><small>${escapeHtml(displayEmail)}</small></div>
           <button type="button" class="icon-button" id="logout" title="Sair" aria-label="Sair">${icon('exit', 17)}</button>
         </div>
       </aside>
@@ -161,8 +226,13 @@ function shell(view, content, currentPage) {
         <main class="main-content" id="workspace-content">${content}</main>
       </div>
     </div>`;
-  document.querySelector('#logout').addEventListener('click', () => {
-    sessionStorage.removeItem(sessionKey);
+  document.querySelector('#logout').addEventListener('click', async () => {
+    try {
+      await apiRequest('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Clear local state even if the network request fails.
+    }
+    currentUser = null;
     notice = '';
     navigate('login');
   });
@@ -289,23 +359,40 @@ function wireRegistration(application, submitLabel) {
     submit.textContent = 'Salvando…';
 
     try {
-      const record = {
-        ...(application ?? { id: crypto.randomUUID(), createdAt: Date.now() }),
+      const payload = {
         name: applicationName,
         description: description.value.trim(),
         repositoryUrl: repository.url,
       };
-      await accessApplications('readwrite', (store) => application ? store.put(record) : store.add(record));
+      const result = application
+        ? await apiRequest(`/api/applications/${encodeURIComponent(application.id)}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          })
+        : await apiRequest('/api/applications', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+
       if (!form.isConnected) return;
+      if (!result.ok) {
+        saveError.textContent = result.data?.error || 'Não foi possível salvar a aplicação no servidor. Tente novamente.';
+        saveError.hidden = false;
+        return;
+      }
+
       notice = application ? 'Repositório vinculado com sucesso.' : 'Aplicação cadastrada com sucesso.';
       navigate('aplicacoes');
     } catch {
-      saveError.textContent = 'Não foi possível salvar a aplicação neste navegador. Tente novamente.';
+      if (!form.isConnected) return;
+      saveError.textContent = 'Não foi possível salvar a aplicação no servidor. Tente novamente.';
       saveError.hidden = false;
     } finally {
       saving = false;
-      submit.disabled = false;
-      submit.innerHTML = submitLabel + ' ' + icon('right', 18);
+      if (form.isConnected) {
+        submit.disabled = false;
+        submit.innerHTML = submitLabel + ' ' + icon('right', 18);
+      }
     }
   });
 }
@@ -316,8 +403,13 @@ async function renderRepositoryLink(id) {
   shell('aplicacoes', '<p class="muted">Carregando aplicação…</p>', title);
   const content = document.querySelector('#workspace-content');
   try {
-    const application = await accessApplications('readonly', (store) => store.get(id));
+    const result = await apiRequest(`/api/applications/${encodeURIComponent(id)}`, { method: 'GET' });
     if (!content.isConnected) return;
+    if (!result.ok) {
+      content.innerHTML = `<p class="error" role="alert">${escapeHtml(result.data?.error || 'Não foi possível carregar a aplicação.')}</p>`;
+      return;
+    }
+    const application = result.data;
     if (application && !githubRepository(application.repositoryUrl)) renderRegistration(application);
     else navigate('aplicacoes');
   } catch {
@@ -328,7 +420,7 @@ async function renderRepositoryLink(id) {
 async function renderApplications() {
   shell('aplicacoes', `
     <header class="page-intro list-intro">
-      <div><h1>Aplicações</h1><p>Consulte os projetos cadastrados neste navegador.</p></div>
+      <div><h1>Aplicações</h1><p>Consulte os projetos cadastrados no workspace.</p></div>
       <a class="button primary" href="#nova-aplicacao">${icon('plus', 18)} Nova aplicação</a>
     </header>
     <p class="success" role="status" ${notice ? '' : 'hidden'}>${icon('check', 18)} ${escapeHtml(notice)}</p>
@@ -337,8 +429,14 @@ async function renderApplications() {
   const list = document.querySelector('#application-list');
 
   try {
-    const applications = await accessApplications('readonly', (store) => store.getAll());
+    const result = await apiRequest('/api/applications', { method: 'GET' });
     if (!list.isConnected) return;
+    if (!result.ok) {
+      list.innerHTML = `<p class="error" role="alert">${escapeHtml(result.data?.error || 'Não foi possível carregar as aplicações do servidor.')}</p>`;
+      return;
+    }
+
+    const applications = Array.isArray(result.data) ? result.data : [];
     if (!applications.length) {
       list.innerHTML = `
         <div class="panel empty-state">
@@ -350,7 +448,7 @@ async function renderApplications() {
       return;
     }
 
-    applications.sort((first, second) => second.createdAt - first.createdAt);
+    applications.sort((first, second) => new Date(second.createdAt) - new Date(first.createdAt));
     list.innerHTML = `<ul class="application-list">${applications.map((application) => {
       const repository = githubRepository(application.repositoryUrl);
       return `
@@ -367,22 +465,40 @@ async function renderApplications() {
         </li>`;
     }).join('')}</ul>`;
   } catch {
-    list.innerHTML = '<p class="error" role="alert">Não foi possível carregar as aplicações neste navegador.</p>';
+    if (list.isConnected) list.innerHTML = '<p class="error" role="alert">Não foi possível carregar as aplicações do servidor.</p>';
   }
 }
 
 function render() {
+  if (!authChecked) {
+    app.innerHTML = '<main class="auth-loading"><p class="muted">Verificando sessão…</p></main>';
+    return;
+  }
+
   const view = location.hash.slice(1);
-  if (!sessionStorage.getItem(sessionKey) || view === 'login') {
-    document.title = 'Entrar | InfraCode';
-    renderLogin();
-  } else if (view === 'aplicacoes') {
-    document.title = 'Aplicações | InfraCode';
-    renderApplications();
+  if (!currentUser) {
+    if (view === 'cadastro') {
+      document.title = 'Criar conta | InfraCode';
+      renderAuth('register');
+    } else {
+      document.title = 'Entrar | InfraCode';
+      renderAuth('login');
+    }
+    return;
+  }
+
+  if (view === 'login' || view === 'cadastro') {
+    navigate('aplicacoes');
+    return;
+  }
+
+  if (view === 'nova-aplicacao') {
+    renderRegistration();
   } else if (view.startsWith('repositorio/')) {
     renderRepositoryLink(view.slice('repositorio/'.length));
   } else {
-    renderRegistration();
+    document.title = 'Aplicações | InfraCode';
+    renderApplications();
   }
 }
 
@@ -390,4 +506,6 @@ window.addEventListener('hashchange', () => {
   render();
   window.scrollTo(0, 0);
 });
+
 render();
+restoreSession().then(() => render());
