@@ -8,7 +8,7 @@
     "db:create": "sequelize-cli db:create",
     "db:migrate": "sequelize-cli db:migrate",
     "db:seed": "sequelize-cli db:seed:all",
-    "test": "node --test src/tests/auth.test.js"
+    "test": "node --test src/api/tests/*.test.js"
   },
   "dependencies": {
     "cors": "^2.8.6",
