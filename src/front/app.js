@@ -239,14 +239,14 @@ function shell(view, content, currentPage) {
 }
 
 function renderRegistration(application) {
-  const title = application ? 'Vincular repositório' : 'Nova aplicação';
-  const submitLabel = application ? 'Salvar repositório' : 'Cadastrar aplicação';
+  const title = application ? 'Editar aplicação' : 'Nova aplicação';
+  const submitLabel = application ? 'Salvar alterações' : 'Cadastrar aplicação';
   document.title = `${title} | InfraCode`;
   shell(application ? 'aplicacoes' : 'nova-aplicacao', `
     <header class="page-intro">
       <a class="back-link" href="#aplicacoes">${icon('left', 16)} Voltar para aplicações</a>
       <h1>${title}</h1>
-      <p>${application ? 'Adicione o repositório GitHub desta aplicação.' : 'Preencha os dados da aplicação e vincule um repositório do GitHub.'}</p>
+      <p>${application ? 'Atualize o nome, a descrição e o repositório da aplicação.' : 'Preencha os dados da aplicação e vincule um repositório do GitHub.'}</p>
     </header>
     <form id="application-form">
       <div class="form-grid">
@@ -275,7 +275,7 @@ function renderRegistration(application) {
           <div class="fields">
             <div>
               <label for="repository-url">URL do repositório <span class="required" aria-hidden="true">*</span></label>
-              <input id="repository-url" name="repositoryUrl" type="url" required autocapitalize="none" spellcheck="false" placeholder="https://github.com/organizacao/repositorio" aria-describedby="repository-hint repository-error">
+              <input id="repository-url" name="repositoryUrl" type="url" required value="${escapeHtml(application?.repositoryUrl ?? '')}" autocapitalize="none" spellcheck="false" placeholder="https://github.com/organizacao/repositorio" aria-describedby="repository-hint repository-error">
               <p class="field-hint" id="repository-hint">Cole a URL da página principal do repositório.</p>
               <p class="error repository-error" id="repository-error" role="alert" hidden></p>
             </div>
@@ -381,7 +381,7 @@ function wireRegistration(application, submitLabel) {
         return;
       }
 
-      notice = application ? 'Repositório vinculado com sucesso.' : 'Aplicação cadastrada com sucesso.';
+      notice = application ? 'Aplicação atualizada com sucesso.' : 'Aplicação cadastrada com sucesso.';
       navigate('aplicacoes');
     } catch {
       if (!form.isConnected) return;
@@ -398,7 +398,7 @@ function wireRegistration(application, submitLabel) {
 }
 
 async function renderRepositoryLink(id) {
-  const title = 'Vincular repositório';
+  const title = 'Editar aplicação';
   document.title = title + ' | InfraCode';
   shell('aplicacoes', '<p class="muted">Carregando aplicação…</p>', title);
   const content = document.querySelector('#workspace-content');
@@ -410,7 +410,7 @@ async function renderRepositoryLink(id) {
       return;
     }
     const application = result.data;
-    if (application && !githubRepository(application.repositoryUrl)) renderRegistration(application);
+    if (application) renderRegistration(application);
     else navigate('aplicacoes');
   } catch {
     if (content.isConnected) content.innerHTML = '<p class="error" role="alert">Não foi possível carregar a aplicação.</p>';
@@ -424,6 +424,7 @@ async function renderApplications() {
       <a class="button primary" href="#nova-aplicacao">${icon('plus', 18)} Nova aplicação</a>
     </header>
     <p class="success" role="status" ${notice ? '' : 'hidden'}>${icon('check', 18)} ${escapeHtml(notice)}</p>
+    <p class="error application-error" id="application-error" role="alert" hidden></p>
     <div id="application-list" aria-live="polite"><p class="muted">Carregando aplicações…</p></div>`);
   notice = '';
   const list = document.querySelector('#application-list');
@@ -459,11 +460,43 @@ async function renderApplications() {
             ${application.description ? `<p>${escapeHtml(application.description)}</p>` : ''}
             <small>${repository ? escapeHtml(repository.name) : 'Repositório GitHub pendente'}</small>
           </div>
+          <div class="application-actions">
           ${repository
             ? `<a class="button secondary repository-action" href="${escapeHtml(repository.url)}" target="_blank" rel="noopener noreferrer">Ver no GitHub ${icon('external', 17)}</a>`
             : `<a class="button secondary repository-action" href="#repositorio/${encodeURIComponent(application.id)}">Vincular GitHub ${icon('right', 17)}</a>`}
+          <a class="button secondary" href="#editar-aplicacao/${encodeURIComponent(application.id)}">Editar</a>
+          <button type="button" class="button danger" data-delete-id="${escapeHtml(application.id)}">Apagar</button>
+          </div>
         </li>`;
     }).join('')}</ul>`;
+    list.querySelectorAll('[data-delete-id]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const application = applications.find((item) => String(item.id) === button.dataset.deleteId);
+        if (!application || button.disabled) return;
+        if (!window.confirm(`Apagar a aplicação "${application.name}"? Esta ação não pode ser desfeita.`)) return;
+        const error = document.querySelector('#application-error');
+        error.hidden = true;
+        button.disabled = true;
+        button.textContent = 'Apagando…';
+        try {
+          const result = await apiRequest(`/api/applications/${encodeURIComponent(application.id)}`, { method: 'DELETE' });
+          if (!list.isConnected) return;
+          if (!result.ok) throw new Error(result.data?.error || 'Não foi possível apagar a aplicação.');
+          notice = 'Aplicação apagada com sucesso.';
+          await renderApplications();
+        } catch (failure) {
+          if (list.isConnected) {
+            error.textContent = failure.message || 'Não foi possível conectar ao servidor.';
+            error.hidden = false;
+          }
+        } finally {
+          if (button.isConnected) {
+            button.disabled = false;
+            button.textContent = 'Apagar';
+          }
+        }
+      });
+    });
   } catch {
     if (list.isConnected) list.innerHTML = '<p class="error" role="alert">Não foi possível carregar as aplicações do servidor.</p>';
   }
@@ -496,6 +529,8 @@ function render() {
     renderRegistration();
   } else if (view.startsWith('repositorio/')) {
     renderRepositoryLink(view.slice('repositorio/'.length));
+  } else if (view.startsWith('editar-aplicacao/')) {
+    renderRepositoryLink(view.slice('editar-aplicacao/'.length));
   } else {
     document.title = 'Aplicações | InfraCode';
     renderApplications();

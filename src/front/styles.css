@@ -325,6 +325,15 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
 .application-info h2 { font-size: 16px; }
 .application-info p, .application-info small { display: block; color: var(--muted); margin-top: 4px; }
 .application-info small { font-family: var(--mono); }
+.application-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.danger { color: #ffaaa5; background: #371e29; border-color: #82404a; }
+.danger:hover:not(:disabled) { background: #512835; }
+.application-error { margin-bottom: 14px; }
+
+@media (max-width: 1100px) {
+  .application-row { flex-wrap: wrap; }
+  .application-actions { width: 100%; }
+}
 
 @media (max-width: 949px) {
   .login { grid-template-columns: minmax(360px, 1fr) minmax(310px, 1fr); }

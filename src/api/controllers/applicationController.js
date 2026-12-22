@@ -11,6 +11,17 @@ const serialize = (application) => ({
 });
 
 module.exports = {
+  async remove(req, res) {
+    const application = await Application.findOne({
+      where: { id: req.params.id, userId: req.user.id },
+    });
+    if (!application) {
+      return res.status(404).json({ error: 'Aplicação não encontrada.' });
+    }
+    await application.destroy();
+    return res.status(204).end();
+  },
+
   // Cadastrar aplicação vinculada ao usuário logado
   async create(req, res) {
     const { errors, data } = validateApplication(req.body);
