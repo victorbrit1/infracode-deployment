@@ -28,8 +28,8 @@ jobs:
         run: docker compose --env-file .env.example up -d --build --wait --wait-timeout 180
       - name: Testar frontend e conexão com banco
         run: |
-          curl --fail --retry 5 --retry-delay 2 --retry-connrefused http://localhost:5173/
-          curl --fail --retry 5 --retry-delay 2 --retry-connrefused http://localhost:5173/api/health
+          curl --fail --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors --retry-max-time 60 http://localhost:5173/
+          curl --fail --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors --retry-max-time 60 http://localhost:5173/api/health
       - name: Logs das migrações
         if: failure()
         run: docker compose --env-file .env.example logs --tail=60 migrate

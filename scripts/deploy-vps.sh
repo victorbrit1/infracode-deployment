@@ -31,6 +31,6 @@ fi
 # Recria o Nginx para resolver o endereço atual do container back.
 "${compose[@]}" up -d --no-deps --force-recreate front
 curl --fail --silent --show-error --max-time 10 \
-  --retry 10 --retry-delay 2 --retry-connrefused \
+  --retry 10 --retry-delay 2 --retry-all-errors --retry-max-time 120 \
   http://127.0.0.1:5173/api/health
 printf '\nDeploy concluído: %s\n' "$commit"
