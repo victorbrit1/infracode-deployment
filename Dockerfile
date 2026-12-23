@@ -24,6 +24,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --chown=node:node src/api ./src/api
+COPY --chown=node:node src/worker ./src/worker
 COPY --chown=node:node src/front ./src/front
 
 USER node

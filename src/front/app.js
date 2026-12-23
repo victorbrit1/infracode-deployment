@@ -13,6 +13,8 @@ const icons = {
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',
   eyeOff: '<path d="m3 3 18 18M10.6 6.1A10 10 0 0 1 12 6c6.5 0 10 6 10 6a15 15 0 0 1-3 3.4M6.2 7.8A16 16 0 0 0 2 12s3.5 6 10 6a10 10 0 0 0 3.4-.6"/>',
   code: '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-14-4 16"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+  alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
 };
 
 const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
@@ -27,6 +29,54 @@ const demoPassword = 'infracode-demo';
 let currentUser = null;
 let authChecked = false;
 let notice = '';
+let activePollTimer = null;
+
+function stopPolling() {
+  if (activePollTimer) {
+    clearTimeout(activePollTimer);
+    activePollTimer = null;
+  }
+}
+
+function generateIdempotencyKey() {
+  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+    return `rb-${globalThis.crypto.randomUUID()}`;
+  }
+  return `rb-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function formatDateTime(timestamp) {
+  if (!timestamp) return '—';
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      dateStyle: 'short',
+      timeStyle: 'medium',
+    }).format(new Date(timestamp));
+  } catch {
+    return new Date(timestamp).toISOString();
+  }
+}
+
+function statusMeta(status) {
+  switch (status) {
+    case 'queued':
+      return { label: 'Na fila', tone: 'pending' };
+    case 'running':
+      return { label: 'Iniciando container', tone: 'pending' };
+    case 'verifying':
+      return { label: 'Verificando saúde', tone: 'pending' };
+    case 'switching':
+      return { label: 'Alternando tráfego', tone: 'pending' };
+    case 'succeeded':
+      return { label: 'Concluído', tone: 'success' };
+    case 'failed':
+      return { label: 'Falhou', tone: 'danger' };
+    case 'canceled':
+      return { label: 'Cancelado', tone: 'muted' };
+    default:
+      return { label: status || 'Desconhecido', tone: 'muted' };
+  }
+}
 
 async function apiRequest(path, options = {}) {
   const response = await fetch(path, {
@@ -445,7 +495,7 @@ async function renderDeploy(id) {
             <div><label for="deploy-port">Porta interna da aplicação</label><input id="deploy-port" name="port" type="number" min="1" max="65535" step="1" required value="${escapeHtml(application.deploymentPort || 3000)}" aria-describedby="deploy-port-hint"><p class="field-hint" id="deploy-port-hint">Porta em que a aplicação escuta dentro do container. A porta pública será definida na etapa de publicação.</p></div>
           </div>
         </section>
-        <p class="field-hint">Nesta etapa, você pode salvar a configuração. A execução do deploy ainda não está disponível.</p>
+        <p class="field-hint">Nesta etapa, você pode salvar a configuração. A execução do deploy ainda não está disponível; versões já publicadas podem ser inspecionadas em <a class="link-button" href="#historico/${encodeURIComponent(application.id)}">Histórico e rollback</a>.</p>
         <footer class="form-actions"><a class="button secondary" href="#aplicacoes">Cancelar</a><button class="button primary" type="submit">Salvar configuração</button></footer>
         <p class="error save-error" id="deploy-error" role="alert" hidden></p>
       </form>`;
@@ -529,6 +579,7 @@ async function renderApplications() {
           </div>
           <div class="application-actions">
           ${repository ? `<a class="button primary" href="#deploy/${encodeURIComponent(application.id)}">Deploy ${icon('right', 17)}</a>` : '<button class="button primary" type="button" disabled title="Vincule um repositório GitHub primeiro">Deploy</button>'}
+          <a class="button secondary" href="#historico/${encodeURIComponent(application.id)}">${icon('history', 16)} Histórico</a>
           ${repository
             ? `<a class="button secondary repository-action" href="${escapeHtml(repository.url)}" target="_blank" rel="noopener noreferrer">Ver no GitHub ${icon('external', 17)}</a>`
             : `<a class="button secondary repository-action" href="#repositorio/${encodeURIComponent(application.id)}">Vincular GitHub ${icon('right', 17)}</a>`}
@@ -570,7 +621,320 @@ async function renderApplications() {
   }
 }
 
+async function renderHistory(id) {
+  stopPolling();
+  document.title = 'Histórico e rollback | InfraCode';
+  shell('aplicacoes', '<p class="muted">Carregando histórico de versões…</p>', 'Histórico e rollback');
+  const content = document.querySelector('#workspace-content');
+  let selectedTarget = null;
+  let currentIdempotencyKey = null;
+  let historyNotice = '';
+  let historyError = '';
+  let submittingRollback = false;
+  let latestPayload = null;
+
+  async function loadAndRender({ preserveNotice = true } = {}) {
+    stopPolling();
+    if (!preserveNotice) {
+      historyNotice = '';
+      historyError = '';
+    }
+    try {
+      const result = await apiRequest(`/api/applications/${encodeURIComponent(id)}/deployments`, { method: 'GET' });
+      if (!content.isConnected) return;
+      if (!result.ok) {
+        content.innerHTML = `<p class="error" role="alert">${escapeHtml(result.data?.error || 'Não foi possível carregar o histórico de versões.')}</p><a class="button secondary" href="#aplicacoes">Voltar</a>`;
+        return;
+      }
+
+      latestPayload = result.data;
+      paintHistory();
+
+      if (latestPayload?.application?.hasActiveOperation && content.isConnected) {
+        activePollTimer = setTimeout(() => {
+          if (content.isConnected && !selectedTarget) {
+            loadAndRender({ preserveNotice: true });
+          }
+        }, 2500);
+      }
+    } catch {
+      if (content.isConnected) {
+        content.innerHTML = '<p class="error" role="alert">Não foi possível conectar ao servidor para consultar o histórico.</p><a class="button secondary" href="#aplicacoes">Voltar</a>';
+      }
+    }
+  }
+
+  function renderConfirmationModal() {
+    if (!selectedTarget) return '';
+    const incompatible = Boolean(selectedTarget.schemaIncompatible);
+    const reasons = Array.isArray(selectedTarget.schemaIncompatibilityReasons)
+      ? selectedTarget.schemaIncompatibilityReasons
+      : [];
+    return `
+      <div class="modal-backdrop" id="rollback-modal" role="dialog" aria-modal="true" aria-labelledby="rollback-modal-title">
+        <div class="panel modal-card">
+          <header class="panel-header">
+            <div class="panel-icon">${icon('history', 21)}</div>
+            <div>
+              <h2 id="rollback-modal-title">Confirmar rollback</h2>
+              <p>A versão selecionada será iniciada a partir da imagem Docker existente, sem reconstruir o código.</p>
+            </div>
+          </header>
+          <div class="modal-body">
+            <dl class="meta-grid">
+              <div><dt>Versão de destino</dt><dd><code>${escapeHtml(selectedTarget.id)}</code></dd></div>
+              <div><dt>Branch / Commit</dt><dd><code>${escapeHtml(selectedTarget.branch)}</code> · <code>${escapeHtml(selectedTarget.shortCommitSha)}</code></dd></div>
+              <div><dt>Imagem</dt><dd><code>${escapeHtml(selectedTarget.imageTag)}</code></dd></div>
+              <div><dt>Referência exata</dt><dd><code>${escapeHtml(selectedTarget.imageRef)}</code></dd></div>
+            </dl>
+            <div class="callout warning-callout" role="note">
+              ${icon('alert', 18)}
+              <div>
+                <strong>Atenção sobre banco de dados</strong>
+                <p>${escapeHtml(latestPayload.databaseWarning || 'O rollback restaura apenas a imagem e o container da aplicação. Migrações e dados do banco não são revertidos automaticamente.')}</p>
+              </div>
+            </div>
+            ${incompatible ? `
+              <div class="callout danger-callout" role="alert">
+                ${icon('alert', 18)}
+                <div>
+                  <strong>Incompatibilidade de schema detectada</strong>
+                  <ul>${reasons.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
+                  <p>Para prosseguir, descreva o procedimento manual de recuperação/compatibilidade do banco e confirme abaixo.</p>
+                </div>
+              </div>
+            ` : ''}
+            <form id="rollback-confirm-form">
+              <label class="auth-checkbox">
+                <input id="ack-db-warning" name="ackDbWarning" type="checkbox" required>
+                <span>Entendo que migrações e dados do banco de dados não serão revertidos pelo rollback.</span>
+              </label>
+              ${incompatible ? `
+                <div class="recovery-field">
+                  <label for="recovery-procedure">Procedimento explícito de recuperação do banco <span class="required" aria-hidden="true">*</span></label>
+                  <textarea id="recovery-procedure" name="recoveryProcedure" required minlength="10" maxlength="500" rows="3" placeholder="Descreva o backup, restauração manual ou compatibilidade validada antes de confirmar"></textarea>
+                </div>
+                <label class="auth-checkbox">
+                  <input id="ack-schema-recovery" name="ackSchemaRecovery" type="checkbox" required>
+                  <span>Confirmo que o procedimento de recuperação do schema foi planejado e assumo o rollback desta versão.</span>
+                </label>
+              ` : ''}
+              <p class="error" id="rollback-modal-error" role="alert" hidden></p>
+              <footer class="form-actions modal-actions">
+                <button type="button" class="button secondary" id="cancel-rollback">Cancelar</button>
+                <button type="submit" class="button primary" id="confirm-rollback">${submittingRollback ? 'Enfileirando…' : 'Confirmar rollback'}</button>
+              </footer>
+            </form>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function paintHistory() {
+    if (!content.isConnected || !latestPayload) return;
+    const { application, activeDeployment, activeOperation, deployments = [] } = latestPayload;
+    const repository = githubRepository(application.repositoryUrl);
+
+    content.innerHTML = `
+      <header class="page-intro list-intro">
+        <div>
+          <a class="back-link" href="#aplicacoes">${icon('left', 16)} Voltar para aplicações</a>
+          <h1>Histórico e rollback</h1>
+          <p>${escapeHtml(application.name)}${repository ? ` · ${escapeHtml(repository.name)}` : ''}</p>
+        </div>
+        <div class="action-buttons">
+          <button type="button" class="button secondary" id="refresh-history">Atualizar</button>
+          ${repository ? `<a class="button secondary" href="#deploy/${encodeURIComponent(application.id)}">Configurar deploy</a>` : ''}
+        </div>
+      </header>
+      <p class="success" role="status" ${historyNotice ? '' : 'hidden'}>${icon('check', 18)} ${escapeHtml(historyNotice)}</p>
+      <p class="error application-error" role="alert" ${historyError ? '' : 'hidden'}>${escapeHtml(historyError)}</p>
+      <div class="callout warning-callout history-warning" role="note">
+        ${icon('alert', 18)}
+        <div>
+          <strong>Limitação importante:</strong> ${escapeHtml(latestPayload.databaseWarning || 'Rollback de container não reverte migrações ou dados do banco.')}
+        </div>
+      </div>
+      ${activeOperation ? `
+        <section class="panel operation-banner" aria-live="polite">
+          <div class="operation-banner-head">
+            <span class="badge badge-pending"><span class="indicator"></span> ${escapeHtml(statusMeta(activeOperation.status).label)}</span>
+            <strong>${activeOperation.operationType === 'rollback' ? 'Rollback em andamento' : 'Deploy em andamento'}</strong>
+            <small>Commit <code>${escapeHtml(activeOperation.shortCommitSha)}</code> · Branch <code>${escapeHtml(activeOperation.branch)}</code></small>
+          </div>
+          <p class="muted">A operação está sendo processada pelo worker dedicado. O status só será marcado como concluído após healthcheck e troca de tráfego bem-sucedidos.</p>
+          ${activeOperation.logs ? `<pre class="log-box">${escapeHtml(activeOperation.logs)}</pre>` : ''}
+        </section>
+      ` : ''}
+      <section class="panel details-panel active-version-panel">
+        <header class="panel-header">
+          <div class="panel-icon">${icon('box', 21)}</div>
+          <div>
+            <h2>Versão atualmente ativa</h2>
+            <p>${activeDeployment ? 'Versão confirmada em atendimento no proxy.' : 'Nenhuma versão ativa registrada para esta aplicação.'}</p>
+          </div>
+        </header>
+        ${activeDeployment ? `
+          <dl class="meta-grid active-meta">
+            <div><dt>Operação</dt><dd>${activeDeployment.operationType === 'rollback' ? 'Rollback' : 'Deploy'} · <code>${escapeHtml(activeDeployment.id.slice(0, 8))}</code></dd></div>
+            <div><dt>Branch / Commit</dt><dd><code>${escapeHtml(activeDeployment.branch)}</code> · <code title="${escapeHtml(activeDeployment.commitSha)}">${escapeHtml(activeDeployment.shortCommitSha)}</code></dd></div>
+            <div><dt>Imagem</dt><dd><code>${escapeHtml(activeDeployment.imageTag)}</code></dd></div>
+            <div><dt>Container</dt><dd><code>${escapeHtml(activeDeployment.containerName || '—')}</code></dd></div>
+            <div><dt>Concluído em</dt><dd>${escapeHtml(formatDateTime(activeDeployment.finishedAt || activeDeployment.createdAt))}</dd></div>
+          </dl>
+        ` : `
+          <p class="muted active-empty">Assim que deploys bem-sucedidos com imagem Docker forem registrados pelo fluxo de deploy, a versão ativa e o histórico elegível para rollback aparecerão aqui.</p>
+        `}
+      </section>
+      <section class="history-section">
+        <h2 class="section-title">Histórico de versões (${deployments.length})</h2>
+        ${deployments.length === 0 ? `
+          <div class="panel empty-state">
+            <span class="empty-icon">${icon('history', 27)}</span>
+            <h2>Nenhuma versão registrada</h2>
+            <p>O histórico de deploys desta aplicação ainda está vazio. Nenhuma operação de rollback pode ser iniciada até existir ao menos uma versão anterior concluída com sucesso.</p>
+          </div>
+        ` : `
+          <ul class="deployment-list">
+            ${deployments.map((item) => {
+              const meta = statusMeta(item.status);
+              return `
+                <li class="panel deployment-row">
+                  <div class="deployment-main">
+                    <div class="deployment-badges">
+                      ${item.isActive ? '<span class="badge badge-active">Ativa</span>' : ''}
+                      <span class="badge badge-${meta.tone}">${escapeHtml(meta.label)}</span>
+                      <span class="badge badge-muted">${item.operationType === 'rollback' ? 'Rollback' : 'Deploy'}</span>
+                      ${item.schemaIncompatible ? '<span class="badge badge-danger">Schema incompatível</span>' : ''}
+                    </div>
+                    <div class="deployment-meta">
+                      <strong><code>${escapeHtml(item.branch)}</code> · <code title="${escapeHtml(item.commitSha)}">${escapeHtml(item.shortCommitSha)}</code></strong>
+                      <small>Imagem: <code>${escapeHtml(item.imageTag)}</code></small>
+                      <small>Registrado em ${escapeHtml(formatDateTime(item.createdAt))}${item.sourceDeploymentId ? ` · Origem: <code>${escapeHtml(item.sourceDeploymentId.slice(0, 8))}</code>` : ''}</small>
+                      ${item.errorMessage ? `<p class="error deployment-error">${escapeHtml(item.errorCode ? `[${item.errorCode}] ` : '')}${escapeHtml(item.errorMessage)}</p>` : ''}
+                    </div>
+                    ${item.logs ? `
+                      <details class="log-details">
+                        <summary>Ver logs sanitizados</summary>
+                        <pre class="log-box">${escapeHtml(item.logs)}</pre>
+                      </details>
+                    ` : ''}
+                  </div>
+                  <div class="deployment-actions">
+                    ${item.rollbackEligible
+                      ? `<button type="button" class="button primary" data-rollback-id="${escapeHtml(item.id)}">${icon('history', 16)} Fazer rollback</button>`
+                      : `<button type="button" class="button secondary" disabled title="${escapeHtml(item.rollbackBlockedReason || 'Indisponível para rollback')}">${item.isActive ? 'Versão ativa' : 'Indisponível'}</button>`}
+                  </div>
+                </li>`;
+            }).join('')}
+          </ul>
+        `}
+      </section>
+      ${renderConfirmationModal()}`;
+
+    document.querySelector('#refresh-history')?.addEventListener('click', () => {
+      loadAndRender({ preserveNotice: false });
+    });
+
+    content.querySelectorAll('[data-rollback-id]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const found = deployments.find((item) => item.id === button.dataset.rollbackId);
+        if (!found) return;
+        selectedTarget = found;
+        currentIdempotencyKey = generateIdempotencyKey();
+        paintHistory();
+      });
+    });
+
+    document.querySelector('#cancel-rollback')?.addEventListener('click', () => {
+      if (submittingRollback) return;
+      selectedTarget = null;
+      currentIdempotencyKey = null;
+      paintHistory();
+      if (latestPayload?.application?.hasActiveOperation) {
+        loadAndRender({ preserveNotice: true });
+      }
+    });
+
+    const confirmForm = document.querySelector('#rollback-confirm-form');
+    if (confirmForm && selectedTarget) {
+      confirmForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (submittingRollback) return;
+        const modalError = document.querySelector('#rollback-modal-error');
+        const submitBtn = document.querySelector('#confirm-rollback');
+        const ackDb = confirmForm.elements.ackDbWarning?.checked === true;
+        const ackSchema = confirmForm.elements.ackSchemaRecovery?.checked === true;
+        const recoveryProcedure = confirmForm.elements.recoveryProcedure?.value?.trim() || '';
+
+        modalError.hidden = true;
+        if (!ackDb) {
+          modalError.textContent = 'Confirme ciência sobre a limitação de banco de dados antes de continuar.';
+          modalError.hidden = false;
+          return;
+        }
+        if (selectedTarget.schemaIncompatible && (!ackSchema || recoveryProcedure.length < 10)) {
+          modalError.textContent = 'Informe o procedimento de recuperação (mínimo 10 caracteres) e marque a confirmação.';
+          modalError.hidden = false;
+          return;
+        }
+
+        submittingRollback = true;
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Enfileirando…';
+
+        try {
+          const response = await apiRequest(`/api/applications/${encodeURIComponent(application.id)}/rollbacks`, {
+            method: 'POST',
+            headers: {
+              'Idempotency-Key': currentIdempotencyKey,
+            },
+            body: JSON.stringify({
+              targetDeploymentId: selectedTarget.id,
+              confirmed: true,
+              databaseWarningAcknowledged: true,
+              ...(selectedTarget.schemaIncompatible
+                ? {
+                    databaseRecoveryAcknowledged: true,
+                    recoveryProcedure,
+                  }
+                : {}),
+            }),
+          });
+
+          if (!content.isConnected) return;
+          if (!response.ok) {
+            modalError.textContent = response.data?.error || 'Não foi possível solicitar o rollback.';
+            modalError.hidden = false;
+            return;
+          }
+
+          selectedTarget = null;
+          currentIdempotencyKey = null;
+          historyError = '';
+          historyNotice = response.data?.message || 'Rollback enfileirado. Aguardando validação e troca pelo worker.';
+          await loadAndRender({ preserveNotice: true });
+        } catch {
+          if (content.isConnected) {
+            modalError.textContent = 'Não foi possível conectar ao servidor para registrar o rollback.';
+            modalError.hidden = false;
+          }
+        } finally {
+          submittingRollback = false;
+          if (submitBtn?.isConnected) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Confirmar rollback';
+          }
+        }
+      });
+    }
+  }
+
+  await loadAndRender({ preserveNotice: false });
+}
+
 function render() {
+  stopPolling();
   if (!authChecked) {
     app.innerHTML = '<main class="auth-loading"><p class="muted">Verificando sessão…</p></main>';
     return;
@@ -597,6 +961,8 @@ function render() {
     renderRegistration();
   } else if (view.startsWith('deploy/')) {
     renderDeploy(view.slice('deploy/'.length));
+  } else if (view.startsWith('historico/')) {
+    renderHistory(view.slice('historico/'.length));
   } else if (view.startsWith('repositorio/')) {
     renderRepositoryLink(view.slice('repositorio/'.length));
   } else if (view.startsWith('editar-aplicacao/')) {
