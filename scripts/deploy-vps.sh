@@ -30,6 +30,9 @@ fi
 
 # Recria o Nginx para resolver o endereço atual do container back.
 "${compose[@]}" up -d --no-deps --force-recreate front
+if grep -Eq '^INFRACODE_CONFIG_KEY=.{32,}$' .env; then
+  "${compose[@]}" --profile deploy up -d --build --wait --wait-timeout 900 app-proxy worker
+fi
 curl --fail --silent --show-error --max-time 10 \
   --retry 10 --retry-delay 2 --retry-all-errors --retry-max-time 120 \
   http://127.0.0.1:5173/api/health

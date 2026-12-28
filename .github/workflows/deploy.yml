@@ -30,6 +30,10 @@ jobs:
         run: |
           curl --fail --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors --retry-max-time 60 http://localhost:5173/
           curl --fail --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors --retry-max-time 60 http://localhost:5173/api/health
+      - name: Consultar histórico com Sequelize e MySQL reais
+        run: docker compose --env-file .env.example exec -T back node -e "const m=require('./src/api/models'); m.Deployment.findAll({order:[['createdAt','DESC']]}).then(()=>m.sequelize.close()).catch(e=>{console.error(e.message);process.exit(1)})"
+      - name: Validar imagem do worker
+        run: docker build --target worker -t infracode-worker-ci .
       - name: Logs das migrações
         if: failure()
         run: docker compose --env-file .env.example logs --tail=60 migrate
@@ -41,7 +45,7 @@ jobs:
     needs: test
     if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     concurrency:
       group: infracode-vps-dev
       cancel-in-progress: false

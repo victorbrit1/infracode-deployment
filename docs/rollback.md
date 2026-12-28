@@ -71,9 +71,6 @@ Variáveis de ambiente suportadas pelo worker:
 - `INFRACODE_WORKER_POLL_MS`: intervalo de polling em ms (padrão: `2000`).
 - `INFRACODE_WORKER_LEASE_MS`: tempo de lease para recuperação de crash em ms (padrão: `60000`).
 
-## Pré-requisitos restantes para operação ponta a ponta na VPS
+## Ativação na VPS
 
-A funcionalidade de rollback está implementada na API, banco (migrações), worker e frontend, **porém depende de dois componentes externos ainda pendentes no projeto para operar com deploys reais na VPS**:
-
-1. **Executor de deploy inicial (build e publicação)**: a branch `dev` ainda não executa clone/build de repositórios nem cria os registros iniciais `succeeded` em `deployments` com digest de imagem Docker (existe apenas um protótipo `cloneRepo.js` na branch `origin/worker`).
-2. **Ativação do worker e do proxy reverso dinâmico na infraestrutura da VPS**: o `docker-compose.yml` atual publica apenas `db`, `migrate`, `back` e `front` (Nginx estático para o próprio InfraCode). Para tráfego real das aplicações cadastradas, ainda será necessário habilitar (com autorização explícita na VPS) o serviço `worker` com acesso controlado ao Docker e um proxy reverso dinâmico lendo os arquivos gerados em `INFRACODE_PROXY_CONFIG_DIR` na rede Docker isolada das aplicações.
+O executor inicial está integrado. Consulte [deploy-gerenciado.md](deploy-gerenciado.md) para configurar o perfil deploy, a chave de snapshots e os usuários autorizados. O proxy ativo usa um único JSON autoritativo e confirmação HTTP. Os arquivos upstream legados existem apenas no modo explícito de simulação dos testes.

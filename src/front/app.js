@@ -797,6 +797,7 @@ async function renderHistory(id) {
           </div>
         </header>
         ${activeDeployment ? `
+          <a class="button secondary" href="/apps/${encodeURIComponent(application.id)}/" target="_blank" rel="noopener">Abrir aplicação ${icon('external', 16)}</a>
           <dl class="meta-grid active-meta">
             <div><dt>Operação</dt><dd>${activeDeployment.operationType === 'rollback' ? 'Rollback' : 'Deploy'} · <code>${escapeHtml(activeDeployment.id.slice(0, 8))}</code></dd></div>
             <div><dt>Branch / Commit</dt><dd><code>${escapeHtml(activeDeployment.branch)}</code> · <code title="${escapeHtml(activeDeployment.commitSha)}">${escapeHtml(activeDeployment.shortCommitSha)}</code></dd></div>
