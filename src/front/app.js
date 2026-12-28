@@ -81,11 +81,11 @@ function statusMeta(status) {
 async function apiRequest(path, options = {}) {
   const response = await fetch(path, {
     credentials: 'same-origin',
+    ...options,
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
     },
-    ...options,
   });
   const data = await response.json().catch(() => ({}));
   return { ok: response.ok, status: response.status, data };
