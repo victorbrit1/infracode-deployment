@@ -36,7 +36,10 @@ function createFileNginxProxyAdapter({
   reloadCommand = null,
   reloadTimeoutMs = 15000,
   execFileImpl = execFileAsync,
+  controlUrl = process.env.INFRACODE_PROXY_CONTROL_URL,
+  allowFileOnly = false,
 } = {}) {
+  if (!controlUrl && !allowFileOnly) throw new Error('Configure um proxy ativo; simulação por arquivo deve ser explícita.');
   function getPaths(applicationId) {
     if (!isValidSafeIdentifier(applicationId)) {
       throw createWorkerError('INVALID_APPLICATION_ID', 'Identificador de aplicação inválido para proxy.');
@@ -98,7 +101,7 @@ function createFileNginxProxyAdapter({
       2,
     );
 
-    await writeFileAtomic(confPath, nextConf);
+    if (!controlUrl) await writeFileAtomic(confPath, nextConf);
     await writeFileAtomic(statePath, nextState);
 
     if (Array.isArray(reloadCommand) && reloadCommand.length > 0) {
@@ -124,6 +127,18 @@ function createFileNginxProxyAdapter({
       }
     }
 
+    if (controlUrl) {
+      try {
+        const response = await fetch(`${controlUrl}/__route/${applicationId}`, { signal: AbortSignal.timeout(5000) });
+        const actual = await response.json();
+        if (!response.ok || actual.deploymentId !== deploymentId) throw new Error('Proxy não confirmou a versão.');
+      } catch (error) {
+        if (previousState) await writeFileAtomic(statePath, previousState);
+        else await fs.rm(statePath, { force: true });
+        throw createWorkerError('PROXY_SWITCH_UNCERTAIN', 'Proxy não confirmou a troca; destino precisa ser reconciliado.', error);
+      }
+    }
+
     return {
       upstreamName,
       confPath,
@@ -134,6 +149,12 @@ function createFileNginxProxyAdapter({
   }
 
   async function getActiveTarget(applicationId) {
+    if (controlUrl) {
+      const response = await fetch(`${controlUrl}/__route/${applicationId}`, { signal: AbortSignal.timeout(5000) });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error('Proxy indisponível.');
+      return response.json();
+    }
     const { statePath } = getPaths(applicationId);
     const raw = await readOptionalFile(statePath);
     if (!raw) return null;

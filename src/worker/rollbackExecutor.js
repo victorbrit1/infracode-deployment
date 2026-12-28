@@ -46,6 +46,7 @@ function createRollbackExecutor({
   fetchImpl = globalThis.fetch,
   nowImpl = () => Date.now(),
   sleepImpl,
+  prepareDeployment,
 } = {}) {
   const { Application, Deployment, DeploymentConfig, sequelize } = models;
 
@@ -206,6 +207,7 @@ function createRollbackExecutor({
       if (item.imageRef && !protectedImageRefs.has(item.imageRef) && typeof dockerClient.removeImage === 'function') {
         try {
           await dockerClient.removeImage(item.imageRef, application.id);
+          await item.update({ imageDigest: 'pruned' });
         } catch {
           // Imagem pode estar em uso ou sem label de aplicação; nunca falha o rollback já ativo.
         }
@@ -215,6 +217,9 @@ function createRollbackExecutor({
 
   async function resolveRuntimeSecrets(targetDeployment, applicationId) {
     if (!targetDeployment.configSecretRef) {
+      if (parseRuntimeConfig(targetDeployment.runtimeConfig).envKeys.length) {
+        throw createWorkerError('CONFIG_UNAVAILABLE', 'Snapshot obrigatório ausente.');
+      }
       return { env: {}, secretValues: [] };
     }
     if (!DeploymentConfig) {
@@ -236,6 +241,9 @@ function createRollbackExecutor({
 
     try {
       const env = decryptConfigPayload(snapshot.encryptedPayload, configKey, snapshot.checksum);
+      for (const key of parseRuntimeConfig(targetDeployment.runtimeConfig).envKeys) {
+        if (!Object.hasOwn(env, key)) throw new Error('Snapshot incompleto.');
+      }
       const secretValues = Object.values(env).filter((val) => typeof val === 'string' && val.length >= 4);
       return { env, secretValues };
     } catch (error) {
@@ -251,7 +259,7 @@ function createRollbackExecutor({
     return runInTransaction(sequelize, async (transaction) => {
       const txOpt = transaction ? { transaction } : undefined;
       const operation = await Deployment.findOne({
-        where: { id: operationId, operationType: OPERATION_TYPES.ROLLBACK },
+        where: { id: operationId },
         ...(transaction
           ? { transaction, ...(transaction.LOCK?.UPDATE ? { lock: transaction.LOCK.UPDATE } : {}) }
           : {}),
@@ -286,7 +294,6 @@ function createRollbackExecutor({
   async function claimNextQueuedOperation() {
     const queued = await Deployment.findAll({
       where: {
-        operationType: OPERATION_TYPES.ROLLBACK,
         status: DEPLOYMENT_STATUSES.QUEUED,
       },
       order: [['createdAt', 'ASC']],
@@ -320,13 +327,17 @@ function createRollbackExecutor({
     let trafficMayUseNewContainer = false;
 
     try {
-      const targetDeployment = await Deployment.findOne({
+      if (operation.operationType === OPERATION_TYPES.DEPLOY) {
+        if (!prepareDeployment) throw createWorkerError('BUILD_UNAVAILABLE', 'Executor de build não configurado.');
+        await prepareDeployment(operation, application);
+      }
+      const targetDeployment = operation.operationType === OPERATION_TYPES.DEPLOY ? operation : await Deployment.findOne({
         where: {
           id: operation.sourceDeploymentId,
           applicationId: application.id,
         },
       });
-      if (!targetDeployment || targetDeployment.status !== DEPLOYMENT_STATUSES.SUCCEEDED) {
+      if (!targetDeployment || (operation.operationType !== OPERATION_TYPES.DEPLOY && targetDeployment.status !== DEPLOYMENT_STATUSES.SUCCEEDED)) {
         throw createWorkerError(
           'TARGET_DEPLOYMENT_UNAVAILABLE',
           'A versão de origem selecionada para rollback não está mais disponível.',
@@ -344,6 +355,7 @@ function createRollbackExecutor({
 
       // Etapa 6: verificar imagem exata e configuração necessária antes de subir container.
       const imageInfo = await dockerClient.inspectImage(targetDeployment.imageRef);
+      if (imageInfo && Object.keys(imageInfo.volumes || {}).length) throw new Error('Imagens com VOLUME não são suportadas nesta versão.');
       if (!imageInfo) {
         throw createWorkerError(
           'IMAGE_NOT_FOUND',
@@ -373,7 +385,7 @@ function createRollbackExecutor({
         applicationId: application.id,
         deploymentId: operation.id,
         commitSha: targetDeployment.commitSha,
-        operationType: OPERATION_TYPES.ROLLBACK,
+        operationType: operation.operationType,
         sourceDeploymentId: targetDeployment.id,
       });
 
@@ -533,6 +545,7 @@ function createRollbackExecutor({
 
       return operation;
     } catch (error) {
+      if (error?.code === 'PROXY_SWITCH_UNCERTAIN') trafficMayUseNewContainer = true;
       if (activationCommitted) {
         // Falhas de manutenção não podem desfazer uma ativação já confirmada.
         const warning = `Aviso na manutenção pós-ativação: ${redactSecrets(error?.message || String(error), secretValues)}`;

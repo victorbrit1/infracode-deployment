@@ -36,14 +36,16 @@ function createApplicationController(models = defaultModels) {
     },
 
     async remove(req, res) {
-      const application = await Application.findOne({
-        where: { id: req.params.id, userId: req.user.id },
+      const status = await models.sequelize.transaction(async (transaction) => {
+        const application = await Application.findOne({ where: { id: req.params.id, userId: req.user.id }, transaction, lock: transaction.LOCK.UPDATE });
+        if (!application) return 404;
+        const history = await models.Deployment?.findOne({ where: { applicationId: application.id }, transaction });
+        if (application.activeOperationId || application.activeDeploymentId || history) return 409;
+        await application.destroy({ transaction });
+        return 204;
       });
-      if (!application) {
-        return res.status(404).json({ error: 'Aplicação não encontrada.' });
-      }
-      await application.destroy();
-      return res.status(204).end();
+      if (status === 204) return res.status(204).end();
+      return res.status(status).json({ error: status === 404 ? 'Aplicação não encontrada.' : 'Aplicação com histórico ou recursos gerenciados não pode ser apagada.' });
     },
 
     // Cadastrar aplicação vinculada ao usuário logado

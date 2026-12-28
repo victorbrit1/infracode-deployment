@@ -134,7 +134,7 @@ function createDockerClient({
         );
       }
 
-      return { id, repoDigests, repoTags, labels };
+      return { id, repoDigests, repoTags, labels, volumes: data?.Config?.Volumes || {} };
     } catch (error) {
       if (error.code === 'IMAGE_DIGEST_MISMATCH' || error.code === 'INVALID_IMAGE_REF') {
         throw error;

@@ -16,7 +16,7 @@ function validarRepositoryUrl(repositoryUrl) {
   }
 
   const trimmed = repositoryUrl.trim();
-  const isHttpsGit = /^https:\/\/[a-zA-Z0-9._:/-]+(\.git)?$/.test(trimmed);
+  const isHttpsGit = /^https:\/\/github\.com\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9._-]+(?:\.git)?$/.test(trimmed);
 
   if (!isHttpsGit) {
     throw new Error(`URL de repositório inválida ou não suportada: ${trimmed}`);
@@ -36,6 +36,8 @@ async function cloneApplicationRepo(application, baseDir = path.resolve(process.
 
   const repoUrl = validarRepositoryUrl(application.repositoryUrl);
   const branch = (application.deploymentBranch || 'main').trim();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(branch) || branch.includes('..')) throw new Error('Branch inválida.');
+  if (!/^[a-zA-Z0-9-]+$/.test(String(application.id))) throw new Error('ID inválido.');
   const deployId = new Date().toISOString().replace(/[:.]/g, '-');
   const workDir = path.join(baseDir, String(application.id), deployId);
 
@@ -43,18 +45,19 @@ async function cloneApplicationRepo(application, baseDir = path.resolve(process.
   await fs.rm(workDir, { recursive: true, force: true });
   await fs.mkdir(workDir, { recursive: true });
 
+  try {
   const { stdout, stderr } = await execFileAsync('git', [
     'clone',
     '--depth', '1',
     '--branch', branch,
     repoUrl,
     workDir,
-  ]);
+  ], { timeout: 120000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
 
   const { stdout: commitShaRaw } = await execFileAsync('git', [
     '-C', workDir,
-    'rev-parse', '--short', 'HEAD',
-  ]);
+    'rev-parse', 'HEAD',
+  ], { timeout: 10000 });
 
   const commitSha = commitShaRaw.trim();
 
@@ -76,6 +79,10 @@ async function cloneApplicationRepo(application, baseDir = path.resolve(process.
     hasDockerfile,
     logs: [stdout, stderr].filter(Boolean).join('\n'),
   };
+  } catch (error) {
+    await fs.rm(workDir, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 /**

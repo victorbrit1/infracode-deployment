@@ -11,6 +11,7 @@ const { createAuthRoutes } = require('./routes/authRoutes');
 const { createRequireAuth } = require('./middlewares/requireAuth');
 const { createApplicationController } = require('./controllers/applicationController');
 const { createRollbackController } = require('./controllers/rollbackController');
+const { createDeployController } = require('./controllers/deployController');
 const { createApplicationRoutes } = require('./routes/applicationRoutes');
 
 const FRONT_DIR = path.resolve(__dirname, '..', 'front');
@@ -31,6 +32,7 @@ function createApp({
     applicationController,
     rollbackController,
     requireAuth,
+    requestDeploy: createDeployController(models),
   });
 
   app.use(

@@ -495,13 +495,35 @@ async function renderDeploy(id) {
             <div><label for="deploy-port">Porta interna da aplicação</label><input id="deploy-port" name="port" type="number" min="1" max="65535" step="1" required value="${escapeHtml(application.deploymentPort || 3000)}" aria-describedby="deploy-port-hint"><p class="field-hint" id="deploy-port-hint">Porta em que a aplicação escuta dentro do container. A porta pública será definida na etapa de publicação.</p></div>
           </div>
         </section>
-        <p class="field-hint">Nesta etapa, você pode salvar a configuração. A execução do deploy ainda não está disponível; versões já publicadas podem ser inspecionadas em <a class="link-button" href="#historico/${encodeURIComponent(application.id)}">Histórico e rollback</a>.</p>
+        <label for="deploy-env">Variáveis de ambiente (objeto JSON)</label><textarea id="deploy-env" name="env" rows="4" spellcheck="false" placeholder='{"NODE_ENV":"production"}'></textarea>
+        <p class="field-hint">Aplicações públicas com Dockerfile, sem volumes. Acesso em /apps/${escapeHtml(application.id)}/.</p>
+        <button class="button primary" type="button" id="start-deploy">Iniciar deploy</button>
         <footer class="form-actions"><a class="button secondary" href="#aplicacoes">Cancelar</a><button class="button primary" type="submit">Salvar configuração</button></footer>
         <p class="error save-error" id="deploy-error" role="alert" hidden></p>
       </form>`;
     const form = document.querySelector('#deploy-form');
     const button = form.querySelector('[type="submit"]');
     const error = document.querySelector('#deploy-error');
+    const startDeploy = document.querySelector('#start-deploy');
+    let deployKey = generateIdempotencyKey();
+    startDeploy.addEventListener('click', async () => {
+      if (!form.reportValidity() || startDeploy.disabled) return;
+      startDeploy.disabled = true;
+      error.hidden = true;
+      try {
+        const env = JSON.parse(form.elements.env.value || '{}');
+        const saved = await apiRequest(`/api/applications/${encodeURIComponent(id)}/deploy-config`, {
+          method: 'PUT', body: JSON.stringify({ branch: form.elements.branch.value.trim(), port: Number(form.elements.port.value) }),
+        });
+        if (!saved.ok) throw new Error(saved.data.error || 'Configuração inválida.');
+        const requested = await apiRequest(`/api/applications/${encodeURIComponent(id)}/deployments`, {
+          method: 'POST', headers: { 'Idempotency-Key': deployKey }, body: JSON.stringify({ env }),
+        });
+        if (!requested.ok) throw new Error(requested.data.error || 'Não foi possível iniciar deploy.');
+        navigate(`historico/${id}`);
+      } catch (failure) { error.textContent = failure.message; error.hidden = false; }
+      finally { startDeploy.disabled = false; }
+    });
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (button.disabled) return;

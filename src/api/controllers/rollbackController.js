@@ -245,6 +245,8 @@ function createRollbackController(models = defaultModels) {
             };
           }
 
+          if (targetDeployment.imageDigest === 'pruned') return { status: 409, body: { error: 'Imagem removida pela retenção.' } };
+
           const activeDeployment =
             allDeployments.find((item) => item.id === application.activeDeploymentId) || null;
 

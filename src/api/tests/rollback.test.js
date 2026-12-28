@@ -697,6 +697,44 @@ describe('Rollback models, crypto, and redaction', () => {
 });
 
 describe('Rollback HTTP API security, validation, idempotency, and concurrency', () => {
+  it('queues an owned deploy, snapshots secrets and publishes it through the versioned executor', async () => {
+    const models = createFakeRollbackModels();
+    const server = await startTestServer(models);
+    const oldKey = process.env.INFRACODE_CONFIG_KEY;
+    const oldUsers = process.env.INFRACODE_DEPLOY_USERS;
+    process.env.INFRACODE_CONFIG_KEY = TEST_CONFIG_KEY;
+    process.env.INFRACODE_DEPLOY_USERS = 'deploy@example.com';
+    try {
+      const owner = await registerAndLogin(server.baseUrl, { name: 'Deployer', email: 'deploy@example.com', password: 'password-123' });
+      const application = await models.Application.create({ userId: owner.user.id, name: 'Deploy', repositoryUrl: 'https://github.com/org/repo', deploymentBranch: 'main', deploymentPort: 3000 });
+      const url = `${server.baseUrl}/api/applications/${application.id}/deployments`;
+      const options = { method: 'POST', headers: { Cookie: owner.cookie, 'Content-Type': 'application/json', 'Idempotency-Key': 'deploy-regression-1' }, body: JSON.stringify({ env: { API_TOKEN: 'snapshot-test-secret' } }) };
+      const response = await fetch(url, options);
+      assert.equal(response.status, 202);
+      const queued = await response.json();
+      assert.equal((await fetch(url, options)).status, 200);
+      const op = await models.Deployment.findOne({ where: { id: queued.id } });
+      assert.ok(op.configSecretRef);
+      const docker = createFakeDockerHarness();
+      docker.addImage({ id: DIGEST_V1, repoTag: 'infracode/test:version' });
+      let active;
+      const executor = createRollbackExecutor({ models, dockerClient: docker.dockerClient,
+        proxyAdapter: { async switchTraffic(target) { active = target; } }, configKey: TEST_CONFIG_KEY,
+        prepareDeployment: async (operation) => operation.update({ commitSha: SHA_V1, imageRef: DIGEST_V1, imageTag: 'infracode/test:version' }),
+        fetchImpl: async () => ({ status: 200 }),
+      });
+      const result = await executor.executeOperation(queued.id);
+      assert.equal(result.status, DEPLOYMENT_STATUSES.SUCCEEDED);
+      assert.equal(active.deploymentId, queued.id);
+      assert.match(docker.containers.get(op.containerName)._envFileContent, /API_TOKEN=snapshot-test-secret/);
+      assert.equal((await fetch(`${server.baseUrl}/api/applications/${application.id}`, { method: 'DELETE', headers: { Cookie: owner.cookie } })).status, 409);
+    } finally {
+      if (oldKey === undefined) delete process.env.INFRACODE_CONFIG_KEY; else process.env.INFRACODE_CONFIG_KEY = oldKey;
+      if (oldUsers === undefined) delete process.env.INFRACODE_DEPLOY_USERS; else process.env.INFRACODE_DEPLOY_USERS = oldUsers;
+      await server.close();
+    }
+  });
+
   it('blocks unauthenticated requests and isolates users and applications', async () => {
     const models = createFakeRollbackModels();
     const server = await startTestServer(models);
@@ -932,6 +970,15 @@ describe('Rollback HTTP API security, validation, idempotency, and concurrency',
 });
 
 describe('Rollback worker execution, failure preservation, recovery, and multi-tenant Docker safety', () => {
+  it('rejects a rollback whose required secret snapshot has been lost', async () => {
+    const { models, docker, operation, d1, proxyAdapter } = await createQueuedRollbackScenario();
+    await d1.update({ configSecretRef: null, runtimeConfig: JSON.stringify({ port: 3000, envKeys: ['API_TOKEN'] }) });
+    const executor = createRollbackExecutor({ models, dockerClient: docker.dockerClient, proxyAdapter });
+    const result = await executor.executeOperation(operation.id);
+    assert.equal(result.errorCode, 'CONFIG_UNAVAILABLE');
+    assert.equal(docker.commands.some(({ args }) => args[0] === 'run'), false);
+  });
+
   it('cleans up a failed activation only after restoring the previous proxy target', async () => {
     const scenario = await createQueuedRollbackScenario();
     const { models, docker, operation, appRecord, d2, proxyAdapter } = scenario;
@@ -1191,7 +1238,7 @@ describe('Rollback worker execution, failure preservation, recovery, and multi-t
         },
       });
 
-      const proxyAdapter = createFileNginxProxyAdapter({ configDir: proxyDir });
+      const proxyAdapter = createFileNginxProxyAdapter({ allowFileOnly: true, configDir: proxyDir });
       await proxyAdapter.switchTraffic({
         applicationId: appRecord.id,
         deploymentId: d2.id,
@@ -1273,7 +1320,7 @@ describe('Rollback worker execution, failure preservation, recovery, and multi-t
 
     try {
       const { appRecord, d1, d2 } = await seedAppWithTwoVersions(models, randomUUID());
-      const proxyAdapter = createFileNginxProxyAdapter({ configDir: proxyDir });
+      const proxyAdapter = createFileNginxProxyAdapter({ allowFileOnly: true, configDir: proxyDir });
       await proxyAdapter.switchTraffic({
         applicationId: appRecord.id,
         deploymentId: d2.id,
@@ -1326,7 +1373,7 @@ describe('Rollback worker execution, failure preservation, recovery, and multi-t
       docker.addImage({ id: DIGEST_V1, repoTag: d1.imageTag });
       docker.setFailNextRun('docker: Error response from daemon: oci runtime error');
 
-      const proxyAdapter = createFileNginxProxyAdapter({ configDir: proxyDir });
+      const proxyAdapter = createFileNginxProxyAdapter({ allowFileOnly: true, configDir: proxyDir });
       await proxyAdapter.switchTraffic({
         applicationId: appRecord.id,
         deploymentId: d2.id,
@@ -1389,7 +1436,7 @@ describe('Rollback worker execution, failure preservation, recovery, and multi-t
         },
       });
 
-      const proxyAdapter = createFileNginxProxyAdapter({ configDir: proxyDir });
+      const proxyAdapter = createFileNginxProxyAdapter({ allowFileOnly: true, configDir: proxyDir });
       await proxyAdapter.switchTraffic({
         applicationId: appRecord.id,
         deploymentId: d2.id,
@@ -1464,7 +1511,7 @@ describe('Rollback worker execution, failure preservation, recovery, and multi-t
       });
 
       let shouldFailReload = false;
-      const proxyAdapter = createFileNginxProxyAdapter({
+      const proxyAdapter = createFileNginxProxyAdapter({ allowFileOnly: true,
         configDir: proxyDir,
         reloadCommand: ['nginx', '-s', 'reload'],
         execFileImpl: async () => {
@@ -1533,7 +1580,7 @@ describe('Rollback worker execution, failure preservation, recovery, and multi-t
     const docker = createFakeDockerHarness();
 
     try {
-      const proxyAdapter = createFileNginxProxyAdapter({ configDir: proxyDir });
+      const proxyAdapter = createFileNginxProxyAdapter({ allowFileOnly: true, configDir: proxyDir });
 
       // Cenário A: worker caiu durante 'verifying' com lease expirada -> falha e preserva ativa
       const { appRecord: appA, d1: aV1, d2: aV2 } = await seedAppWithTwoVersions(models, randomUUID());
@@ -1811,7 +1858,7 @@ describe('Rollback worker execution, failure preservation, recovery, and multi-t
       const executor = createRollbackExecutor({
         models,
         dockerClient: docker.dockerClient,
-        proxyAdapter: createFileNginxProxyAdapter({ configDir: proxyDir }),
+        proxyAdapter: createFileNginxProxyAdapter({ allowFileOnly: true, configDir: proxyDir }),
         configKey: 'wrong-key-with-sufficient-length',
       });
 
@@ -1914,7 +1961,7 @@ describe('Rollback worker execution, failure preservation, recovery, and multi-t
       const executor = createRollbackExecutor({
         models,
         dockerClient: docker.dockerClient,
-        proxyAdapter: createFileNginxProxyAdapter({ configDir: proxyDir }),
+        proxyAdapter: createFileNginxProxyAdapter({ allowFileOnly: true, configDir: proxyDir }),
         retainVersions: 2,
         healthcheckOptions: { timeoutMs: 2000, intervalMs: 10 },
         fetchImpl: async () => ({ status: 200 }),

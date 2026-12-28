@@ -175,6 +175,7 @@ function parseRuntimeConfig(raw, fallbackPort = 3000) {
     }
   }
 
+  if (parsed.volumes || parsed.mounts || parsed.command) throw new Error('Configuração com volumes ou comando personalizado ainda não suportada.');
   const portCandidate = Number(parsed.port ?? fallbackPort);
   const port = Number.isInteger(portCandidate) && portCandidate >= 1 && portCandidate <= 65535
     ? portCandidate
@@ -391,6 +392,7 @@ function isSameEffectiveVersion(target, active) {
 }
 
 function evaluateRollbackEligibility(deployment, { activeDeployment = null, allDeployments = [], hasActiveOperation = false } = {}) {
+  if (deployment.imageDigest === 'pruned') return { eligible: false, reasonCode: 'IMAGE_PRUNED', reason: 'Imagem removida pela política de retenção.', schema: { incompatible: false, reasons: [] } };
   const schema = detectSchemaIncompatibility(deployment, allDeployments, activeDeployment?.id || null);
 
   if (deployment.status !== DEPLOYMENT_STATUSES.SUCCEEDED) {
