@@ -636,6 +636,30 @@ async function createQueuedRollbackScenario() {
   return { models, docker, appRecord, d1, d2, operation, proxyAdapter };
 }
 
+function failActivationCommitOnce({ models, operation, appRecord, proxyAdapter }, { commitApplied = false } = {}) {
+  const transaction = models.sequelize.transaction;
+  let failed = false;
+  models.sequelize.transaction = (work) => transaction(async (tx) => {
+    const target = await proxyAdapter.getActiveTarget();
+    const storedOperation = models._stores.deployments.get(operation.id);
+    if (!failed && storedOperation.status === DEPLOYMENT_STATUSES.SWITCHING
+      && target?.deploymentId === operation.id) {
+      failed = true;
+      const storedApp = models._stores.applications.get(appRecord.id);
+      const appBefore = { ...storedApp };
+      const operationBefore = { ...storedOperation };
+      await work(tx);
+      if (!commitApplied) {
+        // Rollback do banco não reverte os atributos das instâncias Sequelize em memória.
+        Object.assign(storedApp, appBefore);
+        Object.assign(storedOperation, operationBefore);
+      }
+      throw new Error('Simulated COMMIT confirmation failure');
+    }
+    return work(tx);
+  });
+}
+
 describe('Rollback models, crypto, and redaction', () => {
   it('registers Deployment and DeploymentConfig models and Application associations', () => {
     assert.ok(realModels.Deployment);
@@ -908,6 +932,183 @@ describe('Rollback HTTP API security, validation, idempotency, and concurrency',
 });
 
 describe('Rollback worker execution, failure preservation, recovery, and multi-tenant Docker safety', () => {
+  it('cleans up a failed activation only after restoring the previous proxy target', async () => {
+    const scenario = await createQueuedRollbackScenario();
+    const { models, docker, operation, appRecord, d2, proxyAdapter } = scenario;
+    failActivationCommitOnce(scenario);
+    const executor = createRollbackExecutor({
+      models, dockerClient: docker.dockerClient, proxyAdapter,
+      fetchImpl: async () => ({ status: 200 }),
+    });
+    const result = await executor.executeOperation(operation.id);
+    assert.equal(result.status, DEPLOYMENT_STATUSES.FAILED);
+    assert.equal(result.errorCode, 'STATE_COMMIT_FAILED');
+    assert.equal((await proxyAdapter.getActiveTarget()).deploymentId, d2.id);
+    assert.equal(docker.containers.has(operation.containerName), false);
+    assert.equal(docker.containers.get(d2.containerId).State.Running, true);
+    const app = await models.Application.findOne({ where: { id: appRecord.id } });
+    assert.equal(app.activeDeploymentId, d2.id);
+    assert.equal(app.activeOperationId, null);
+  });
+
+  it('preserves the proxy target and application lock until a failed COMMIT can be reconciled', async () => {
+    const scenario = await createQueuedRollbackScenario();
+    const { models, docker, operation, appRecord, d2, proxyAdapter } = scenario;
+    failActivationCommitOnce(scenario);
+    const switchTraffic = proxyAdapter.switchTraffic;
+    proxyAdapter.switchTraffic = async (target) => {
+      if (target.deploymentId === d2.id) throw new Error('Previous proxy target unavailable');
+      return switchTraffic(target);
+    };
+    let time = Date.now();
+    const executor = createRollbackExecutor({
+      models, dockerClient: docker.dockerClient, proxyAdapter,
+      fetchImpl: async () => ({ status: 200 }), nowImpl: () => time,
+    });
+    const result = await executor.executeOperation(operation.id);
+    assert.equal(result.status, DEPLOYMENT_STATUSES.SWITCHING);
+    assert.equal(result.errorCode, 'STATE_RECONCILIATION_REQUIRED');
+    assert.equal(result.finishedAt, null);
+    assert.equal((await proxyAdapter.getActiveTarget()).deploymentId, operation.id);
+    assert.equal(docker.containers.get(operation.containerName).State.Running, true);
+    assert.equal(docker.containers.get(d2.containerId).State.Running, true);
+    assert.equal(docker.commands.some(({ args }) => args[0] === 'rm'), false);
+    const pendingApp = await models.Application.findOne({ where: { id: appRecord.id } });
+    assert.equal(pendingApp.activeDeploymentId, d2.id);
+    assert.equal(pendingApp.activeOperationId, operation.id);
+
+    time += 60001;
+    const recovered = await executor.recoverInterruptedOperations();
+    assert.equal(recovered[0].outcome, 'reconciled_succeeded');
+    const app = await models.Application.findOne({ where: { id: appRecord.id } });
+    assert.equal(app.activeDeploymentId, operation.id);
+    assert.equal(app.activeOperationId, null);
+    assert.equal(docker.containers.get(operation.containerName).State.Running, true);
+    assert.equal(docker.commands.filter(({ args }) => args[0] === 'run').length, 1);
+    assert.equal(docker.containers.get(operation.containerName)._restartPolicy, 'unless-stopped');
+  });
+
+  it('preserves containers when the database cannot be read or written after the traffic switch', async () => {
+    const { models, docker, operation, appRecord, d2, proxyAdapter } = await createQueuedRollbackScenario();
+    let unavailable = false;
+    for (const model of [models.Application, models.Deployment]) {
+      const findOne = model.findOne;
+      model.findOne = async (options) => {
+        if (unavailable) throw new Error('Database offline');
+        const row = await findOne(options);
+        if (row) {
+          const update = row.update;
+          row.update = async (fields) => {
+            if (unavailable) throw new Error('Database offline');
+            return update(fields);
+          };
+        }
+        return row;
+      };
+    }
+    const transaction = models.sequelize.transaction;
+    models.sequelize.transaction = (work) => transaction(async (tx) => {
+      if ((await proxyAdapter.getActiveTarget()).deploymentId === operation.id) {
+        unavailable = true;
+        throw new Error('Database offline');
+      }
+      return work(tx);
+    });
+    const executor = createRollbackExecutor({
+      models, dockerClient: docker.dockerClient, proxyAdapter,
+      fetchImpl: async () => ({ status: 200 }),
+    });
+    const result = await executor.executeOperation(operation.id);
+    assert.equal(result.status, DEPLOYMENT_STATUSES.SWITCHING);
+    assert.equal(result.errorCode, 'STATE_RECONCILIATION_REQUIRED');
+    assert.equal(models._stores.deployments.get(operation.id).status, DEPLOYMENT_STATUSES.SWITCHING);
+    assert.equal(models._stores.applications.get(appRecord.id).activeOperationId, operation.id);
+    assert.equal((await proxyAdapter.getActiveTarget()).deploymentId, operation.id);
+    assert.equal(docker.containers.get(operation.containerName).State.Running, true);
+    assert.equal(docker.containers.get(d2.containerId).State.Running, true);
+    assert.equal(docker.commands.some(({ args }) => ['rm', 'stop'].includes(args[0])), false);
+  });
+
+  for (const state of ['unreadable', 'missing', 'unexpected']) {
+    it(`recovery defers cleanup when the proxy target is ${state}`, async () => {
+      const { models, docker, operation, appRecord, proxyAdapter } = await createQueuedRollbackScenario();
+      const container = docker.addContainer({
+        name: operation.containerName, imageRef: DIGEST_V1,
+        labels: {
+          [DOCKER_LABELS.MANAGED]: 'true',
+          [DOCKER_LABELS.APPLICATION_ID]: appRecord.id,
+          [DOCKER_LABELS.DEPLOYMENT_ID]: operation.id,
+        },
+      });
+      await operation.update({
+        status: DEPLOYMENT_STATUSES.SWITCHING,
+        containerId: container.Id,
+        leaseExpiresAt: new Date(Date.now() - 1000),
+      });
+      proxyAdapter.getActiveTarget = async () => {
+        if (state === 'unreadable') throw new Error('Proxy state unavailable');
+        return state === 'missing' ? null : { deploymentId: randomUUID(), containerName: 'another-version' };
+      };
+      const executor = createRollbackExecutor({ models, dockerClient: docker.dockerClient, proxyAdapter });
+      const recovered = await executor.recoverInterruptedOperations();
+      assert.equal(recovered[0].outcome, 'reconciliation_pending');
+      assert.equal(docker.containers.has(operation.containerName), true);
+      assert.equal(docker.commands.some(({ args }) => ['rm', 'stop'].includes(args[0])), false);
+      assert.equal((await models.Application.findOne({ where: { id: appRecord.id } })).activeOperationId, operation.id);
+    });
+  }
+
+  it('does not restore an old target when the COMMIT succeeded but its acknowledgement failed', async () => {
+    const scenario = await createQueuedRollbackScenario();
+    const { models, docker, operation, appRecord, proxyAdapter } = scenario;
+    failActivationCommitOnce(scenario, { commitApplied: true });
+    const executor = createRollbackExecutor({
+      models, dockerClient: docker.dockerClient, proxyAdapter,
+      fetchImpl: async () => ({ status: 200 }),
+    });
+    const result = await executor.executeOperation(operation.id);
+    assert.equal(result.status, DEPLOYMENT_STATUSES.SUCCEEDED);
+    assert.equal((await models.Application.findOne({ where: { id: appRecord.id } })).activeDeploymentId, operation.id);
+    assert.equal((await proxyAdapter.getActiveTarget()).deploymentId, operation.id);
+    assert.equal(docker.containers.get(operation.containerName).State.Running, true);
+    assert.equal(docker.commands.some(({ args }) => args[0] === 'rm'), false);
+  });
+
+  it('recovery preserves containers when restoring traffic fails, then retries safely', async () => {
+    const scenario = await createQueuedRollbackScenario();
+    const { models, docker, operation, appRecord, d2, proxyAdapter } = scenario;
+    failActivationCommitOnce(scenario);
+    const switchTraffic = proxyAdapter.switchTraffic;
+    let restoreFails = true;
+    proxyAdapter.switchTraffic = async (target) => {
+      if (restoreFails && target.deploymentId === d2.id) throw new Error('Proxy reload unavailable');
+      return switchTraffic(target);
+    };
+    let time = Date.now();
+    const executor = createRollbackExecutor({
+      models, dockerClient: docker.dockerClient, proxyAdapter,
+      fetchImpl: async () => ({ status: 200 }), nowImpl: () => time,
+    });
+    await executor.executeOperation(operation.id);
+    docker.containers.get(operation.containerName).State.Running = false;
+    time += 60001;
+    let recovered = await executor.recoverInterruptedOperations();
+    assert.equal(recovered[0].outcome, 'reconciliation_pending');
+    assert.equal((await models.Deployment.findOne({ where: { id: operation.id } })).status, DEPLOYMENT_STATUSES.SWITCHING);
+    assert.equal(docker.containers.has(operation.containerName), true);
+    assert.equal(docker.containers.get(d2.containerId).State.Running, true);
+    assert.equal(docker.commands.some(({ args }) => args[0] === 'rm'), false);
+    assert.equal((await models.Application.findOne({ where: { id: appRecord.id } })).activeOperationId, operation.id);
+
+    restoreFails = false;
+    time += 60001;
+    recovered = await executor.recoverInterruptedOperations();
+    assert.equal(recovered[0].outcome, 'reverted_failed');
+    assert.equal((await proxyAdapter.getActiveTarget()).deploymentId, d2.id);
+    assert.equal(docker.containers.has(operation.containerName), false);
+    assert.equal((await models.Application.findOne({ where: { id: appRecord.id } })).activeOperationId, null);
+  });
+
   it('keeps the active container and succeeded status when retention fails after activation', async () => {
     const { models, docker, operation, appRecord, proxyAdapter } = await createQueuedRollbackScenario();
     models.Deployment.findAll = async () => { throw new Error('Retention database unavailable'); };

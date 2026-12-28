@@ -36,6 +36,21 @@ Endpoints autenticados (`requireAuth`) e restritos ao proprietário da aplicaç�
 - `src/worker/proxyAdapter.js`: escreve configuração upstream e estado do proxy de forma atômica (arquivo temporário + `rename`) e restaura o estado anterior se o comando de reload falhar.
 - `src/worker/rollbackExecutor.js`: executa o pipeline completo, aplica política de retenção (preservando versão ativa, versões em andamento e as últimas `INFRACODE_RETAIN_VERSIONS` versões bem-sucedidas) e recupera operações interrompidas após reinício do worker (inclusive reconciliando quedas entre a troca do proxy e a atualização do banco).
 
+## Falhas após a troca de tráfego
+
+Se a confirmação da ativação no banco falhar, o worker consulta o estado persistido.
+Se o COMMIT já foi aplicado, preserva a versão ativa. Se o banco confirmar o estado
+anterior, tenta restaurar o proxy antes de remover o container candidato.
+
+Quando o banco ou a restauração do proxy não puderem ser confirmados, os containers
+e o bloqueio da aplicação são preservados. A operação permanece em `switching`,
+com código `STATE_RECONCILIATION_REQUIRED` quando for possível gravar o aviso.
+O worker tenta reconciliar novamente após a expiração da lease. A recuperação
+também preserva os containers se o destino do proxy estiver desconhecido.
+
+Falhas de manutenção após uma ativação confirmada (por exemplo, retenção) são
+registradas como avisos e não removem o container ativo nem desfazem o sucesso.
+
 ## Limitação sobre banco de dados das aplicações
 
 **O rollback de imagem/container NÃO reverte migrações nem dados do banco de dados da aplicação.**
