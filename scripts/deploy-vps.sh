@@ -32,6 +32,8 @@ fi
 "${compose[@]}" up -d --no-deps --force-recreate front
 if grep -Eq '^INFRACODE_CONFIG_KEY=.{32,}$' .env; then
   "${compose[@]}" --profile deploy up -d --build --wait --wait-timeout 900 app-proxy worker
+else
+  printf '\nAVISO: site atualizado, mas publicação de projetos está desativada. Configure INFRACODE_CONFIG_KEY e INFRACODE_DEPLOY_USERS na VPS.\n'
 fi
 curl --fail --silent --show-error --max-time 10 \
   --retry 10 --retry-delay 2 --retry-all-errors --retry-max-time 120 \

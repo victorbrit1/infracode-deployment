@@ -507,18 +507,32 @@ async function renderDeploy(id) {
         </section>
         <label for="deploy-env">Variáveis de ambiente (objeto JSON)</label><textarea id="deploy-env" name="env" rows="4" spellcheck="false" placeholder='{"NODE_ENV":"production"}'></textarea>
         <p class="field-hint">${escapeHtml(application.name)}${application.publicPort ? ` :${application.publicPort}` : ' — porta pública atribuída no primeiro deploy'}. O projeto será servido na raiz /.</p>
+        <p class="error save-error" id="deploy-error" role="alert" hidden></p>
         <button class="button primary" type="button" id="start-deploy">Iniciar deploy</button>
         <footer class="form-actions"><a class="button secondary" href="#aplicacoes">Cancelar</a><button class="button primary" type="submit">Salvar configuração</button></footer>
-        <p class="error save-error" id="deploy-error" role="alert" hidden></p>
       </form>`;
     const form = document.querySelector('#deploy-form');
     const button = form.querySelector('[type="submit"]');
     const error = document.querySelector('#deploy-error');
     const startDeploy = document.querySelector('#start-deploy');
+    try {
+      const readiness = await apiRequest('/api/deploy-readiness');
+      if (!form.isConnected) return;
+      if (!readiness.ok || !readiness.data.ready) {
+        startDeploy.disabled = true;
+        error.textContent = `Deploy indisponível: ${(readiness.data.reasons || ['Não foi possível verificar o serviço.']).join(' ')}`;
+        error.hidden = false;
+      }
+    } catch {
+      startDeploy.disabled = true;
+      error.textContent = 'Não foi possível verificar o serviço de deploy. Atualize a página para tentar novamente.';
+      error.hidden = false;
+    }
     let deployKey = generateIdempotencyKey();
     startDeploy.addEventListener('click', async () => {
       if (!form.reportValidity() || startDeploy.disabled) return;
       startDeploy.disabled = true;
+      startDeploy.textContent = 'Solicitando deploy…';
       error.hidden = true;
       try {
         const env = JSON.parse(form.elements.env.value || '{}');
@@ -531,8 +545,12 @@ async function renderDeploy(id) {
         });
         if (!requested.ok) throw new Error(requested.data.error || 'Não foi possível iniciar deploy.');
         navigate(`historico/${id}`);
-      } catch (failure) { error.textContent = failure.message; error.hidden = false; }
-      finally { startDeploy.disabled = false; }
+      } catch (failure) {
+        error.textContent = failure.message;
+        error.hidden = false;
+        error.scrollIntoView({ block: 'nearest' });
+      }
+      finally { startDeploy.disabled = false; startDeploy.textContent = 'Iniciar deploy'; }
     });
     form.addEventListener('submit', async (event) => {
       event.preventDefault();

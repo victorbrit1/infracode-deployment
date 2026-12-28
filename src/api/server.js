@@ -56,6 +56,20 @@ function createApp({
 
   app.get('/health', healthHandler);
   app.get('/api/health', healthHandler);
+  app.get('/api/deploy-readiness', requireAuth, async (req, res) => {
+    const reasons = [];
+    if ((process.env.INFRACODE_CONFIG_KEY || '').length < 32) reasons.push('Chave de snapshots não configurada na VPS.');
+    const allowed = (process.env.INFRACODE_DEPLOY_USERS || '').split(',').map((value) => value.trim());
+    if (!allowed.includes(req.user.email)) reasons.push('Seu e-mail não está autorizado a publicar aplicações nesta VPS.');
+    let workerActive = false;
+    try {
+      const [rows] = await models.sequelize.query("SELECT IS_USED_LOCK('infracode-worker-v1') AS owner");
+      workerActive = Boolean(rows[0]?.owner);
+    } catch { /* Indisponibilidade é informada na resposta, sem expor dados de conexão. */ }
+    if (!workerActive) reasons.push('Worker de deploy não está ativo.');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ready: reasons.length === 0, reasons, workerActive });
+  });
   app.use('/api/auth', authRoutes);
   app.use('/api/applications', applicationRoutes);
 

@@ -697,6 +697,38 @@ describe('Rollback models, crypto, and redaction', () => {
 });
 
 describe('Rollback HTTP API security, validation, idempotency, and concurrency', () => {
+  it('reports missing worker and configuration instead of hiding deploy unavailability', async () => {
+    const models = createFakeRollbackModels();
+    const server = await startTestServer(models);
+    const oldKey = process.env.INFRACODE_CONFIG_KEY;
+    const oldUsers = process.env.INFRACODE_DEPLOY_USERS;
+    try {
+      assert.equal((await fetch(`${server.baseUrl}/api/deploy-readiness`)).status, 401);
+      const owner = await registerAndLogin(server.baseUrl, { name: 'Operator', email: 'ready@example.com', password: 'password-123' });
+      process.env.INFRACODE_CONFIG_KEY = TEST_CONFIG_KEY;
+      process.env.INFRACODE_DEPLOY_USERS = owner.user.email;
+      models.sequelize.query = async () => [[{ owner: null }]];
+      const options = { headers: { Cookie: owner.cookie } };
+      let response = await fetch(`${server.baseUrl}/api/deploy-readiness`, options);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      let status = await response.json();
+      assert.equal(status.ready, false);
+      assert.deepEqual(status.reasons, ['Worker de deploy não está ativo.']);
+      models.sequelize.query = async () => [[{ owner: 123 }]];
+      status = await (await fetch(`${server.baseUrl}/api/deploy-readiness`, options)).json();
+      assert.equal(status.ready, true);
+      delete process.env.INFRACODE_CONFIG_KEY;
+      delete process.env.INFRACODE_DEPLOY_USERS;
+      status = await (await fetch(`${server.baseUrl}/api/deploy-readiness`, options)).json();
+      assert.equal(status.ready, false);
+      assert.equal(status.reasons.length, 2);
+    } finally {
+      if (oldKey === undefined) delete process.env.INFRACODE_CONFIG_KEY; else process.env.INFRACODE_CONFIG_KEY = oldKey;
+      if (oldUsers === undefined) delete process.env.INFRACODE_DEPLOY_USERS; else process.env.INFRACODE_DEPLOY_USERS = oldUsers;
+      await server.close();
+    }
+  });
+
   it('queues an owned deploy, snapshots secrets and publishes it through the versioned executor', async () => {
     const models = createFakeRollbackModels();
     const server = await startTestServer(models);
