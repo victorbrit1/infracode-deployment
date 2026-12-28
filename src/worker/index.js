@@ -7,7 +7,7 @@ const models = require('../api/models');
 const { createDockerClient } = require('./dockerClient');
 const { createFileNginxProxyAdapter } = require('./proxyAdapter');
 const { createRollbackExecutor } = require('./rollbackExecutor');
-const { prepareDeployment } = require('./buildDeployment');
+const { prepareDeployment, cleanupBuild } = require('./buildDeployment');
 const { acquireWorkerLock } = require('./workerLock');
 
 function parseReloadCommand(raw) {
@@ -48,6 +48,7 @@ async function startWorker() {
     leaseMs: Number(process.env.INFRACODE_WORKER_LEASE_MS || 60000),
     retainVersions: Math.max(1, Number(process.env.INFRACODE_RETAIN_VERSIONS || 3)),
     prepareDeployment,
+    cleanupBuild,
   });
 
   let stopped = false;

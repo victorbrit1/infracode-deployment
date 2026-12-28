@@ -47,6 +47,7 @@ function createRollbackExecutor({
   nowImpl = () => Date.now(),
   sleepImpl,
   prepareDeployment,
+  cleanupBuild = async () => {},
 } = {}) {
   const { Application, Deployment, DeploymentConfig, sequelize } = models;
 
@@ -590,6 +591,7 @@ function createRollbackExecutor({
         !operation.leaseExpiresAt ||
         new Date(operation.leaseExpiresAt).getTime() <= now.getTime();
       if (!leaseExpired) continue;
+      if (operation.operationType === OPERATION_TYPES.DEPLOY) await cleanupBuild(operation);
 
       const application = await Application.findOne({ where: { id: operation.applicationId } });
       if (!application) continue;
