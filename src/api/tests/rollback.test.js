@@ -697,6 +697,55 @@ describe('Rollback models, crypto, and redaction', () => {
 });
 
 describe('Rollback HTTP API security, validation, idempotency, and concurrency', () => {
+  it('generates stable MySQL credentials and immutable deployment snapshots without exposing root', async () => {
+    const models = createFakeRollbackModels();
+    const databases = new Map();
+    models.ManagedDatabase = {
+      async findOne({ where }) { return databases.get(where.applicationId) || null; },
+      async create(data) { databases.set(data.applicationId, data); return data; },
+    };
+    const oldKey = process.env.INFRACODE_CONFIG_KEY;
+    const oldUsers = process.env.INFRACODE_DEPLOY_USERS;
+    process.env.INFRACODE_CONFIG_KEY = TEST_CONFIG_KEY;
+    process.env.INFRACODE_DEPLOY_USERS = 'mysql@example.com';
+    const server = await startTestServer(models);
+    try {
+      const owner = await registerAndLogin(server.baseUrl, { name: 'MySQL Owner', email: 'mysql@example.com', password: 'password-123' });
+      const app = await models.Application.create({ userId: owner.user.id, name: 'Itaú', repositoryUrl: 'https://github.com/org/repo', deploymentBranch: 'main', deploymentPort: 3000 });
+      const url = `${server.baseUrl}/api/applications/${app.id}/deployments`;
+      const submit = (key, body) => fetch(url, { method: 'POST', headers: { Cookie: owner.cookie, 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(body) });
+      const body = { env: { NODE_ENV: 'production' }, mysql: { database: 'itau', migrationCommand: ['npm', 'run', 'db:migrate'] } };
+      let response = await submit('mysql-first-deploy', body);
+      assert.equal(response.status, 202);
+      const first = await response.json();
+      const operation = await models.Deployment.findOne({ where: { id: first.id } });
+      const config = await models.DeploymentConfig.findOne({ where: { id: operation.configSecretRef } });
+      const env = decryptConfigPayload(config.encryptedPayload, TEST_CONFIG_KEY, config.checksum);
+      assert.equal(env.DB_HOST, 'mysql');
+      assert.equal(env.DB_NAME, 'itau');
+      assert.equal(env.DB_USER, 'app');
+      assert.ok(env.DB_PASSWORD.length >= 32);
+      assert.equal(env.MYSQL_ROOT_PASSWORD, undefined);
+      assert.equal(JSON.parse(operation.runtimeConfig).mysql.applicationId, app.id);
+      const savedCredentials = databases.get(app.id).encryptedPayload;
+      await app.update({ activeOperationId: null });
+      response = await submit('mysql-next-deploy', body);
+      assert.equal(response.status, 202);
+      assert.equal(databases.get(app.id).encryptedPayload, savedCredentials);
+      assert.equal(databases.size, 1);
+      await app.update({ activeOperationId: null });
+      response = await submit('mysql-bad-environment', { ...body, env: { DB_PASSWORD: 'replace-secret' } });
+      assert.equal(response.status, 400);
+      response = await submit('mysql-rename-database', { ...body, mysql: { database: 'other' } });
+      assert.equal(response.status, 409);
+      assert.equal(databases.get(app.id).databaseName, 'itau');
+    } finally {
+      if (oldKey === undefined) delete process.env.INFRACODE_CONFIG_KEY; else process.env.INFRACODE_CONFIG_KEY = oldKey;
+      if (oldUsers === undefined) delete process.env.INFRACODE_DEPLOY_USERS; else process.env.INFRACODE_DEPLOY_USERS = oldUsers;
+      await server.close();
+    }
+  });
+
   it('reports missing worker and configuration instead of hiding deploy unavailability', async () => {
     const models = createFakeRollbackModels();
     const server = await startTestServer(models);

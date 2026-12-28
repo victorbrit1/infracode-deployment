@@ -202,6 +202,7 @@ function parseRuntimeConfig(raw, fallbackPort = 3000) {
 
   return {
     port,
+    mysql: parsed.mysql || null,
     healthcheckPath,
     memoryLimit: memory,
     cpuLimit: cpus,

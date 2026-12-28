@@ -37,6 +37,7 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: 3000,
       },
       publicPort: { type: DataTypes.INTEGER, allowNull: true, unique: true },
+      mysqlSettings: { type: DataTypes.TEXT, allowNull: true },
       activeDeploymentId: {
         type: DataTypes.UUID,
         allowNull: true,

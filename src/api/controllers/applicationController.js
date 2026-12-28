@@ -13,6 +13,7 @@ const serialize = (application) => ({
   deploymentBranch: application.deploymentBranch,
   deploymentPort: application.deploymentPort,
   publicPort: application.publicPort ?? null,
+  mysql: application.mysqlSettings ? JSON.parse(application.mysqlSettings) : null,
   activeDeploymentId: application.activeDeploymentId ?? null,
   activeOperationId: application.activeOperationId ?? null,
   createdAt: new Date(application.createdAt).getTime(),
