@@ -42,3 +42,6 @@ RUN apk add --no-cache git docker-cli docker-cli-buildx
 RUN mkdir -p /runtime/proxy /app/workspaces && chown -R node:node /runtime /app/workspaces
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 CMD node src/worker/health.js
 CMD ["node", "src/worker/index.js"]
+
+# Preserva docker build . como imagem da API; o worker exige --target worker.
+FROM runtime AS application
