@@ -1051,6 +1051,51 @@ describe('Rollback HTTP API security, validation, idempotency, and concurrency',
 });
 
 describe('Rollback worker execution, failure preservation, recovery, and multi-tenant Docker safety', () => {
+  for (const operationType of ['deploy', 'rollback']) {
+    it(`MySQL ${operationType} reuses the private database; only a deploy runs migrations`, async () => {
+      const { models, docker, operation, appRecord, d1, proxyAdapter } = await createQueuedRollbackScenario();
+      const runtimeConfig = JSON.stringify({ port: 3000, mysql: { applicationId: appRecord.id, migrationCommand: ['npm', 'run', 'db:migrate'] } });
+      await operation.update({ runtimeConfig, operationType });
+      await d1.update({ runtimeConfig });
+      const order = [];
+      const run = docker.dockerClient.runContainer;
+      docker.dockerClient.runContainer = async (options) => {
+        order.push('application');
+        assert.deepEqual(options.additionalNetworks, [`infracode-db-${appRecord.id}`]);
+        return run(options);
+      };
+      const executor = createRollbackExecutor({ models, dockerClient: docker.dockerClient, proxyAdapter,
+        mysqlService: {
+          async ensureDatabase() { order.push('database'); return { network: `infracode-db-${appRecord.id}` }; },
+          async runMigrations() { order.push('migrations'); },
+        },
+        prepareDeployment: async () => { order.push('build'); },
+        fetchImpl: async () => ({ status: 200 }),
+      });
+      const result = await executor.executeOperation(operation.id);
+      assert.equal(result.status, 'succeeded');
+      assert.deepEqual(order, operationType === 'deploy' ? ['database', 'build', 'migrations', 'application'] : ['database', 'application']);
+      assert.equal(docker.commands.some(({ args }) => args.includes('--volumes')), false);
+    });
+  }
+
+  it('migration failure preserves the previous application before starting a replacement', async () => {
+    const { models, docker, operation, appRecord, d2, proxyAdapter } = await createQueuedRollbackScenario();
+    await operation.update({ operationType: 'deploy', runtimeConfig: JSON.stringify({ port: 3000, mysql: { migrationCommand: ['npm', 'run', 'db:migrate'] } }) });
+    const executor = createRollbackExecutor({ models, dockerClient: docker.dockerClient, proxyAdapter,
+      mysqlService: {
+        async ensureDatabase() { return { network: `infracode-db-${appRecord.id}` }; },
+        async runMigrations() { throw Object.assign(new Error('Migration failed'), { code: 'MYSQL_MIGRATION_FAILED' }); },
+      },
+      prepareDeployment: async () => {},
+    });
+    const result = await executor.executeOperation(operation.id);
+    assert.equal(result.status, 'failed');
+    assert.equal(result.errorCode, 'MYSQL_MIGRATION_FAILED');
+    assert.equal(docker.containers.get(d2.containerId).State.Running, true);
+    assert.equal(docker.commands.some(({ args }) => args[0] === 'run'), false);
+  });
+
   it('rejects a rollback whose required secret snapshot has been lost', async () => {
     const { models, docker, operation, d1, proxyAdapter } = await createQueuedRollbackScenario();
     await d1.update({ configSecretRef: null, runtimeConfig: JSON.stringify({ port: 3000, envKeys: ['API_TOKEN'] }) });

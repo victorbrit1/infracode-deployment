@@ -186,6 +186,7 @@ function createDockerClient({
     env = {},
     limits = {},
     networkOverride = safeNetwork,
+    additionalNetworks = [],
   }) {
     if (!isValidContainerName(containerName)) {
       throw createWorkerError('INVALID_CONTAINER_NAME', 'Nome de container inválido.');
@@ -230,6 +231,10 @@ function createDockerClient({
         throw createWorkerError('INVALID_DOCKER_NETWORK', 'Nome de rede Docker inválido.');
       }
       args.push('--network', networkOverride);
+    }
+    for (const network of additionalNetworks) {
+      if (!DOCKER_NETWORK_REGEX.test(network)) throw createWorkerError('INVALID_DOCKER_NETWORK', 'Rede MySQL inválida.');
+      args.push('--network', network);
     }
 
     for (const [key, value] of Object.entries(labels)) {

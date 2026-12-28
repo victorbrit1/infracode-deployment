@@ -48,6 +48,7 @@ function createRollbackExecutor({
   sleepImpl,
   prepareDeployment,
   cleanupBuild = async () => {},
+  mysqlService,
 } = {}) {
   const { Application, Deployment, DeploymentConfig, sequelize } = models;
 
@@ -68,7 +69,7 @@ function createRollbackExecutor({
       const txOpt = transaction ? { transaction } : undefined;
       const nextLogs = appendLog(
         operation.logs || '',
-        `Rollback falhou [${errorCode}]: ${safeMessage}`,
+        `Operação falhou [${errorCode}]: ${safeMessage}`,
         secretValues,
         now,
       );
@@ -280,7 +281,7 @@ function createRollbackExecutor({
           startedAt: operation.startedAt || now,
           logs: appendLog(
             operation.logs || '',
-            `Worker ${workerId} assumiu a execução do rollback.`,
+            `Worker ${workerId} assumiu a execução de ${operation.operationType}.`,
             [],
             now,
           ),
@@ -328,6 +329,14 @@ function createRollbackExecutor({
     let trafficMayUseNewContainer = false;
 
     try {
+      const databaseConfig = parseRuntimeConfig(operation.runtimeConfig).mysql;
+      let databaseNetwork;
+      if (databaseConfig) {
+        if (!mysqlService) throw createWorkerError('MYSQL_UNAVAILABLE', 'Serviço MySQL gerenciado não configurado.');
+        const resources = await mysqlService.ensureDatabase(operation, application);
+        databaseNetwork = resources.network;
+        await appendOperationLog(operation, 'MySQL privado disponível; volume persistente preservado.');
+      }
       if (operation.operationType === OPERATION_TYPES.DEPLOY) {
         if (!prepareDeployment) throw createWorkerError('BUILD_UNAVAILABLE', 'Executor de build não configurado.');
         await prepareDeployment(operation, application);
@@ -382,6 +391,11 @@ function createRollbackExecutor({
 
       // Etapa 7: iniciar novo container a partir da referência exata da imagem escolhida.
       const runtimeConfig = parseRuntimeConfig(targetDeployment.runtimeConfig, application.deploymentPort);
+      if (runtimeConfig.mysql && operation.operationType === OPERATION_TYPES.DEPLOY) {
+        await mysqlService.runMigrations(operation, application, targetDeployment.imageRef,
+          resolvedSecrets.env, runtimeConfig.mysql.migrationCommand || []);
+        await appendOperationLog(operation, 'Etapa de migrações MySQL concluída.', secretValues);
+      }
       const labels = buildDockerLabels({
         applicationId: application.id,
         deploymentId: operation.id,
@@ -397,6 +411,7 @@ function createRollbackExecutor({
         port: runtimeConfig.port,
         env: resolvedSecrets.env,
         limits: runtimeConfig,
+        additionalNetworks: databaseNetwork ? [databaseNetwork] : [],
       });
       startedContainerId = started.containerId;
 

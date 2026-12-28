@@ -10,6 +10,7 @@ const { createRollbackExecutor } = require('./rollbackExecutor');
 const { prepareDeployment, cleanupBuild } = require('./buildDeployment');
 const { acquireWorkerLock } = require('./workerLock');
 const { createPublicProxyManager } = require('./publicProxy');
+const { createMysqlService } = require('./mysqlService');
 
 function parseReloadCommand(raw) {
   if (!raw || typeof raw !== 'string' || !raw.trim()) return null;
@@ -55,6 +56,7 @@ async function startWorker() {
     retainVersions: Math.max(1, Number(process.env.INFRACODE_RETAIN_VERSIONS || 3)),
     prepareDeployment,
     cleanupBuild,
+    mysqlService: createMysqlService({ models, configKey: process.env.INFRACODE_CONFIG_KEY }),
   });
 
   let stopped = false;
