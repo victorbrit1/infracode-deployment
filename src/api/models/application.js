@@ -36,6 +36,14 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: 3000,
       },
+      activeDeploymentId: {
+        type: DataTypes.UUID,
+        allowNull: true,
+      },
+      activeOperationId: {
+        type: DataTypes.UUID,
+        allowNull: true,
+      },
     },
     {
       tableName: 'applications',
@@ -48,6 +56,30 @@ module.exports = (sequelize, DataTypes) => {
       as: 'user',
       onDelete: 'CASCADE',
     });
+    if (models.Deployment) {
+      Application.hasMany(models.Deployment, {
+        foreignKey: 'applicationId',
+        as: 'deployments',
+        onDelete: 'CASCADE',
+      });
+      Application.belongsTo(models.Deployment, {
+        foreignKey: 'activeDeploymentId',
+        as: 'activeDeployment',
+        onDelete: 'SET NULL',
+      });
+      Application.belongsTo(models.Deployment, {
+        foreignKey: 'activeOperationId',
+        as: 'activeOperation',
+        onDelete: 'SET NULL',
+      });
+    }
+    if (models.DeploymentConfig) {
+      Application.hasMany(models.DeploymentConfig, {
+        foreignKey: 'applicationId',
+        as: 'deploymentConfigs',
+        onDelete: 'CASCADE',
+      });
+    }
   };
 
   return Application;

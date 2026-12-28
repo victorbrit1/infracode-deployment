@@ -2,13 +2,16 @@
 
 require('dotenv').config();
 
-const applicationRoutes = require('./routes/applicationRoutes');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const defaultModels = require('./models');
 const { createAuthController } = require('./controllers/authController');
 const { createAuthRoutes } = require('./routes/authRoutes');
+const { createRequireAuth } = require('./middlewares/requireAuth');
+const { createApplicationController } = require('./controllers/applicationController');
+const { createRollbackController } = require('./controllers/rollbackController');
+const { createApplicationRoutes } = require('./routes/applicationRoutes');
 
 const FRONT_DIR = path.resolve(__dirname, '..', 'front');
 
@@ -21,6 +24,14 @@ function createApp({
   const app = express();
   const authController = createAuthController(models, { sessionTtlMs, rememberSessionTtlMs });
   const authRoutes = createAuthRoutes(authController);
+  const requireAuth = createRequireAuth(models);
+  const applicationController = createApplicationController(models);
+  const rollbackController = createRollbackController(models);
+  const applicationRoutes = createApplicationRoutes({
+    applicationController,
+    rollbackController,
+    requireAuth,
+  });
 
   app.use(
     cors({
