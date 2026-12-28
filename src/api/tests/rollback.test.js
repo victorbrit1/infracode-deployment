@@ -593,6 +593,49 @@ async function seedAppWithTwoVersions(models, userId, { breakingV2 = false, with
   return { appRecord, d1, d2 };
 }
 
+async function createQueuedRollbackScenario() {
+  const models = createFakeRollbackModels();
+  const { appRecord, d1, d2 } = await seedAppWithTwoVersions(models, randomUUID());
+  const docker = createFakeDockerHarness();
+  docker.addImage({
+    id: DIGEST_V1,
+    repoTag: d1.imageTag,
+    labels: { [DOCKER_LABELS.MANAGED]: 'true', [DOCKER_LABELS.APPLICATION_ID]: appRecord.id },
+  });
+  docker.addContainer({
+    id: d2.containerId,
+    name: d2.containerName,
+    imageRef: DIGEST_V2,
+    labels: {
+      [DOCKER_LABELS.MANAGED]: 'true',
+      [DOCKER_LABELS.APPLICATION_ID]: appRecord.id,
+      [DOCKER_LABELS.DEPLOYMENT_ID]: d2.id,
+    },
+  });
+  const id = randomUUID();
+  const operation = await models.Deployment.create({
+    id,
+    applicationId: appRecord.id,
+    operationType: OPERATION_TYPES.ROLLBACK,
+    sourceDeploymentId: d1.id,
+    previousActiveDeploymentId: d2.id,
+    branch: d1.branch,
+    commitSha: d1.commitSha,
+    imageTag: d1.imageTag,
+    imageRef: d1.imageRef,
+    containerName: buildContainerName(appRecord.id, id),
+    status: DEPLOYMENT_STATUSES.QUEUED,
+    runtimeConfig: d1.runtimeConfig,
+  });
+  await appRecord.update({ activeOperationId: operation.id });
+  let target = { applicationId: appRecord.id, deploymentId: d2.id, containerName: d2.containerName };
+  const proxyAdapter = {
+    async switchTraffic(next) { target = { ...next }; },
+    async getActiveTarget() { return target; },
+  };
+  return { models, docker, appRecord, d1, d2, operation, proxyAdapter };
+}
+
 describe('Rollback models, crypto, and redaction', () => {
   it('registers Deployment and DeploymentConfig models and Application associations', () => {
     assert.ok(realModels.Deployment);
@@ -865,6 +908,50 @@ describe('Rollback HTTP API security, validation, idempotency, and concurrency',
 });
 
 describe('Rollback worker execution, failure preservation, recovery, and multi-tenant Docker safety', () => {
+  it('keeps the active container and succeeded status when retention fails after activation', async () => {
+    const { models, docker, operation, appRecord, proxyAdapter } = await createQueuedRollbackScenario();
+    models.Deployment.findAll = async () => { throw new Error('Retention database unavailable'); };
+    const executor = createRollbackExecutor({
+      models, dockerClient: docker.dockerClient, proxyAdapter,
+      fetchImpl: async () => ({ status: 200 }),
+    });
+    const result = await executor.executeOperation(operation.id);
+    assert.equal(result.status, DEPLOYMENT_STATUSES.SUCCEEDED);
+    assert.match(result.logs, /manutenção pós-ativação/);
+    const app = await models.Application.findOne({ where: { id: appRecord.id } });
+    assert.equal(app.activeDeploymentId, operation.id);
+    assert.equal(app.activeOperationId, null);
+    assert.equal((await proxyAdapter.getActiveTarget()).deploymentId, operation.id);
+    assert.equal(docker.containers.get(operation.containerName).State.Running, true);
+    assert.equal(docker.commands.some(({ args }) => args[0] === 'rm'), false);
+  });
+
+  it('preserves successful activation even when maintenance warnings cannot be persisted', async () => {
+    const { models, docker, operation, appRecord, proxyAdapter } = await createQueuedRollbackScenario();
+    const findOne = models.Deployment.findOne;
+    models.Deployment.findOne = async (options) => {
+      const row = await findOne(options);
+      if (row?.id === operation.id) {
+        const update = row.update;
+        row.update = async (fields) => {
+          if (row.status === DEPLOYMENT_STATUSES.SUCCEEDED) throw new Error('Log database unavailable');
+          return update(fields);
+        };
+      }
+      return row;
+    };
+    docker.dockerClient.finalizeContainerRestartPolicy = async () => { throw new Error('Restart update failed'); };
+    const executor = createRollbackExecutor({
+      models, dockerClient: docker.dockerClient, proxyAdapter,
+      fetchImpl: async () => ({ status: 200 }),
+    });
+    const result = await executor.executeOperation(operation.id);
+    assert.equal(result.status, DEPLOYMENT_STATUSES.SUCCEEDED);
+    assert.equal((await models.Application.findOne({ where: { id: appRecord.id } })).activeDeploymentId, operation.id);
+    assert.equal(docker.containers.get(operation.containerName).State.Running, true);
+    assert.equal(docker.commands.some(({ args }) => args[0] === 'rm'), false);
+  });
+
   it('succeeds end-to-end: validates image, decrypts secrets safely, passes healthcheck, switches proxy, updates active version, stops old container, and applies retention', async () => {
     const models = createFakeRollbackModels();
     const proxyDir = await fs.mkdtemp(path.join(os.tmpdir(), 'infracode-proxy-ok-'));

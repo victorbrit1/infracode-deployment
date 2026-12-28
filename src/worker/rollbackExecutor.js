@@ -291,6 +291,7 @@ function createRollbackExecutor({
 
     const secretValues = [];
     let startedContainerId = null;
+    let activationCommitted = false;
 
     try {
       const targetDeployment = await Deployment.findOne({
@@ -434,6 +435,7 @@ function createRollbackExecutor({
             txOpt,
           );
         });
+        activationCommitted = true;
       } catch (dbError) {
         // Se falhou ao persistir no banco após trocar o proxy, reverte o proxy para a versão anterior.
         if (previousActiveDeployment && (previousActiveDeployment.containerId || previousActiveDeployment.containerName)) {
@@ -485,6 +487,16 @@ function createRollbackExecutor({
 
       return operation;
     } catch (error) {
+      if (activationCommitted) {
+        // Falhas de manutenção não podem desfazer uma ativação já confirmada.
+        const warning = `Aviso na manutenção pós-ativação: ${redactSecrets(error?.message || String(error), secretValues)}`;
+        try {
+          await appendOperationLog(operation, warning, secretValues);
+        } catch {
+          console.error('[infracode-worker]', warning);
+        }
+        return operation;
+      }
       // Etapa 10: em caso de falha, manter a versão atual atendendo, limpar novo container e registrar erro.
       await safeCleanupNewContainer(startedContainerId || operation.containerName, application.id, operation.id);
       await failOperation({
