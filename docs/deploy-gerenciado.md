@@ -33,11 +33,13 @@ compartilhada. Esta implementação não é um sandbox para executar código hos
 - Repositório GitHub público, branch configurada e Dockerfile na raiz.
 - Aplicação HTTP escutando em `0.0.0.0` na porta interna configurada.
 - Sem volumes persistentes, `VOLUME` na imagem, mounts ou comando sobrescrito.
-- Aplicações precisam aceitar publicação em subcaminho `/apps/<id>/`;
-  recursos e redirecionamentos absolutos podem exigir configuração de base path.
+- Cada aplicação recebe uma porta pública, atribuída pelo Docker no primeiro deploy.
+  O painel identifica o endereço como **Nome cadastrado :porta**.
+  O link usa `http://IP_DA_VPS:porta/` e preserva os caminhos originais do projeto.
 - Somente as variáveis fornecidas no JSON da tela são capturadas no snapshot.
 - O build não recebe os segredos de runtime.
-- Publicação pela porta 5173 já existente; nenhuma porta pública por aplicação.
+- O InfraCode continua na porta 5173. Os projetos usam suas portas próprias;
+  a rede/firewall da VPS precisa permitir acesso a essas portas.
 
 ## Concorrência e recuperação
 
@@ -52,6 +54,13 @@ O proxy lê um único JSON autoritativo trocado por rename atômico a cada aplic
 A confirmação ocorre por HTTP no próprio proxy, não pela leitura privada de um
 segundo arquivo. O modo de simulação por arquivos é exclusivo dos testes.
 Não são necessários reload do Nginx nem arquivos upstream por versão no modo ativo.
+
+Cada aplicação tem um container de proxy estável que publica uma porta livre.
+Deploys e rollbacks alteram o destino desse proxy, não a porta pública.
+O nome cadastrado é a identificação exibida no painel, não um hostname DNS.
+O container de proxy possui labels de ownership e não é removido pela retenção
+de versões. Não remova manualmente esse container, pois ele mantém o mapeamento
+da porta pública. A migração adiciona `applications.publicPort`.
 
 Imagens removidas pela retenção são marcadas no histórico e deixam de ser
 elegíveis. Exclusão de aplicações com histórico é bloqueada sob o mesmo lock

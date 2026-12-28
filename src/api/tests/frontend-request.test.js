@@ -10,6 +10,8 @@ function loadFrontend(fetchImpl) {
   const context = vm.createContext({
     document: { querySelector: () => ({ innerHTML: '' }) },
     window: { addEventListener() {} },
+    location: { origin: 'http://192.0.2.10:5173' },
+    URL,
     fetch: (url, options) => {
       // Keep the initial session check pending while exercising the actual frontend helper.
       if (url === '/api/auth/me') return new Promise(() => {});
@@ -17,7 +19,9 @@ function loadFrontend(fetchImpl) {
     },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../../front/app.js'), 'utf8'), context);
-  return vm.runInContext('apiRequest', context);
+  const api = vm.runInContext('apiRequest', context);
+  api.publicUrl = vm.runInContext('publicApplicationUrl', context);
+  return api;
 }
 
 test('frontend rollback requests preserve JSON headers, body and idempotency key', async () => {
@@ -47,4 +51,9 @@ test('frontend requests allow explicit content types and do not add JSON headers
   });
   await apiRequest('/custom', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: 'value' });
   await apiRequest('/list');
+});
+
+test('application link uses its own port and the root path', () => {
+  const api = loadFrontend(async () => new Response('{}'));
+  assert.equal(api.publicUrl(52123), 'http://192.0.2.10:52123/');
 });

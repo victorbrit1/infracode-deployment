@@ -57,6 +57,16 @@ function formatDateTime(timestamp) {
   }
 }
 
+function publicApplicationUrl(port) {
+  const url = new URL(location.origin);
+  url.protocol = 'http:';
+  url.port = String(port);
+  url.pathname = '/';
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
 function statusMeta(status) {
   switch (status) {
     case 'queued':
@@ -496,7 +506,7 @@ async function renderDeploy(id) {
           </div>
         </section>
         <label for="deploy-env">Variáveis de ambiente (objeto JSON)</label><textarea id="deploy-env" name="env" rows="4" spellcheck="false" placeholder='{"NODE_ENV":"production"}'></textarea>
-        <p class="field-hint">Aplicações públicas com Dockerfile, sem volumes. Acesso em /apps/${escapeHtml(application.id)}/.</p>
+        <p class="field-hint">${escapeHtml(application.name)}${application.publicPort ? ` :${application.publicPort}` : ' — porta pública atribuída no primeiro deploy'}. O projeto será servido na raiz /.</p>
         <button class="button primary" type="button" id="start-deploy">Iniciar deploy</button>
         <footer class="form-actions"><a class="button secondary" href="#aplicacoes">Cancelar</a><button class="button primary" type="submit">Salvar configuração</button></footer>
         <p class="error save-error" id="deploy-error" role="alert" hidden></p>
@@ -596,6 +606,7 @@ async function renderApplications() {
           <span class="panel-icon">${icon('github', 21)}</span>
           <div class="application-info">
             <h2>${escapeHtml(application.name)}</h2>
+            ${application.publicPort ? `<a class="link-button" href="${escapeHtml(publicApplicationUrl(application.publicPort))}" target="_blank" rel="noopener">${escapeHtml(application.name)} :${application.publicPort} ${icon('external', 16)}</a>` : ''}
             ${application.description ? `<p>${escapeHtml(application.description)}</p>` : ''}
             <small>${repository ? escapeHtml(repository.name) : 'Repositório GitHub pendente'}</small>
           </div>
@@ -797,7 +808,7 @@ async function renderHistory(id) {
           </div>
         </header>
         ${activeDeployment ? `
-          <a class="button secondary" href="/apps/${encodeURIComponent(application.id)}/" target="_blank" rel="noopener">Abrir aplicação ${icon('external', 16)}</a>
+          ${application.publicPort ? `<a class="button secondary" href="${escapeHtml(publicApplicationUrl(application.publicPort))}" target="_blank" rel="noopener">${escapeHtml(application.name)} :${application.publicPort} ${icon('external', 16)}</a>` : ''}
           <dl class="meta-grid active-meta">
             <div><dt>Operação</dt><dd>${activeDeployment.operationType === 'rollback' ? 'Rollback' : 'Deploy'} · <code>${escapeHtml(activeDeployment.id.slice(0, 8))}</code></dd></div>
             <div><dt>Branch / Commit</dt><dd><code>${escapeHtml(activeDeployment.branch)}</code> · <code title="${escapeHtml(activeDeployment.commitSha)}">${escapeHtml(activeDeployment.shortCommitSha)}</code></dd></div>
