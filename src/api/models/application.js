@@ -36,6 +36,7 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: 3000,
       },
+      publicPort: { type: DataTypes.INTEGER, allowNull: true, unique: true },
       activeDeploymentId: {
         type: DataTypes.UUID,
         allowNull: true,

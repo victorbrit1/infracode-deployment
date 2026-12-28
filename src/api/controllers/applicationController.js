@@ -12,6 +12,7 @@ const serialize = (application) => ({
   repositoryUrl: application.repositoryUrl,
   deploymentBranch: application.deploymentBranch,
   deploymentPort: application.deploymentPort,
+  publicPort: application.publicPort ?? null,
   activeDeploymentId: application.activeDeploymentId ?? null,
   activeOperationId: application.activeOperationId ?? null,
   createdAt: new Date(application.createdAt).getTime(),

@@ -38,6 +38,7 @@ function createFileNginxProxyAdapter({
   execFileImpl = execFileAsync,
   controlUrl = process.env.INFRACODE_PROXY_CONTROL_URL,
   allowFileOnly = false,
+  ensurePublicProxy,
 } = {}) {
   if (!controlUrl && !allowFileOnly) throw new Error('Configure um proxy ativo; simulação por arquivo deve ser explícita.');
   function getPaths(applicationId) {
@@ -76,6 +77,7 @@ function createFileNginxProxyAdapter({
     }
 
     const { upstreamName, confPath, statePath } = getPaths(applicationId);
+    if (ensurePublicProxy) await ensurePublicProxy(applicationId);
     await fs.mkdir(configDir, { recursive: true });
 
     const previousConf = await readOptionalFile(confPath);

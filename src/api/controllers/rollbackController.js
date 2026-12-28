@@ -79,6 +79,7 @@ function createRollbackController(models = defaultModels) {
           repositoryUrl: application.repositoryUrl,
           deploymentBranch: application.deploymentBranch,
           deploymentPort: application.deploymentPort,
+          publicPort: application.publicPort ?? null,
           activeDeploymentId: application.activeDeploymentId ?? null,
           activeOperationId: application.activeOperationId ?? null,
           hasActiveOperation,

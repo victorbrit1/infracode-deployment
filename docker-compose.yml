@@ -109,6 +109,7 @@ services:
       INFRACODE_CONFIG_KEY: ${INFRACODE_CONFIG_KEY:-}
       INFRACODE_DOCKER_NETWORK: ${COMPOSE_PROJECT_NAME:-infracode-deployment}_apps
       INFRACODE_PROXY_CONFIG_DIR: /runtime/proxy
+      INFRACODE_PROXY_VOLUME: ${COMPOSE_PROJECT_NAME:-infracode-deployment}_proxy_routes
       INFRACODE_PROXY_CONTROL_URL: http://app-proxy:8080
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -125,14 +126,6 @@ configs:
 
         root /usr/share/nginx/html;
         index index.html;
-
-        location /apps/ {
-          resolver 127.0.0.11 valid=5s;
-          set $$managed_proxy http://app-proxy:8080;
-          proxy_pass $$managed_proxy;
-          proxy_set_header Host $$host;
-          proxy_set_header X-Forwarded-Proto $$scheme;
-        }
 
         location /api/ {
           proxy_pass http://back:3000;

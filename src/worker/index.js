@@ -9,6 +9,7 @@ const { createFileNginxProxyAdapter } = require('./proxyAdapter');
 const { createRollbackExecutor } = require('./rollbackExecutor');
 const { prepareDeployment, cleanupBuild } = require('./buildDeployment');
 const { acquireWorkerLock } = require('./workerLock');
+const { createPublicProxyManager } = require('./publicProxy');
 
 function parseReloadCommand(raw) {
   if (!raw || typeof raw !== 'string' || !raw.trim()) return null;
@@ -38,6 +39,11 @@ async function startWorker() {
   const proxyAdapter = createFileNginxProxyAdapter({
     configDir: process.env.INFRACODE_PROXY_CONFIG_DIR || path.resolve(process.cwd(), 'runtime/proxy'),
     reloadCommand: parseReloadCommand(process.env.INFRACODE_PROXY_RELOAD_CMD),
+    ensurePublicProxy: createPublicProxyManager({ models,
+      network: process.env.INFRACODE_DOCKER_NETWORK,
+      volume: process.env.INFRACODE_PROXY_VOLUME,
+      image: process.env.INFRACODE_RUNTIME_IMAGE || 'infracode-deployment:dev',
+    }),
   });
 
   const executor = createRollbackExecutor({
