@@ -98,6 +98,9 @@ async function apiRequest(path, options = {}) {
     },
   });
   const data = await response.json().catch(() => ({}));
+  if (!response.ok && response.status >= 500 && !data.error) {
+    data.error = `A API está indisponível (HTTP ${response.status}). Tente novamente após a recuperação do serviço.`;
+  }
   return { ok: response.ok, status: response.status, data };
 }
 

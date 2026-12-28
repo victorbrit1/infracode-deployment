@@ -57,3 +57,10 @@ test('application link uses its own port and the root path', () => {
   const api = loadFrontend(async () => new Response('{}'));
   assert.equal(api.publicUrl(52123), 'http://192.0.2.10:52123/');
 });
+
+test('proxy HTML errors are reported as API unavailability instead of authentication failures', async () => {
+  const api = loadFrontend(async () => new Response('<html>Bad Gateway</html>', { status: 502 }));
+  const result = await api('/api/auth/login', { method: 'POST', body: '{}' });
+  assert.equal(result.ok, false);
+  assert.match(result.data.error, /API está indisponível.*502/);
+});
