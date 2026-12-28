@@ -1,0 +1,98 @@
+'use strict';
+
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Valida se a URL do repositório é HTTPS válida (evita injeção de comandos).
+ */
+function validarRepositoryUrl(repositoryUrl) {
+  if (!repositoryUrl || typeof repositoryUrl !== 'string') {
+    throw new Error('A aplicação não possui repositoryUrl cadastrado.');
+  }
+
+  const trimmed = repositoryUrl.trim();
+  const isHttpsGit = /^https:\/\/[a-zA-Z0-9._:/-]+(\.git)?$/.test(trimmed);
+
+  if (!isHttpsGit) {
+    throw new Error(`URL de repositório inválida ou não suportada: ${trimmed}`);
+  }
+
+  return trimmed;
+}
+
+/**
+ * Baixa o código do repositório de uma aplicação cadastrada.
+ * Aceita o objeto retornado pelo model Application do Sequelize.
+ */
+async function cloneApplicationRepo(application, baseDir = path.resolve(process.cwd(), 'workspaces')) {
+  if (!application || !application.id) {
+    throw new Error('Objeto de aplicação inválido.');
+  }
+
+  const repoUrl = validarRepositoryUrl(application.repositoryUrl);
+  const branch = (application.deploymentBranch || 'main').trim();
+  const deployId = new Date().toISOString().replace(/[:.]/g, '-');
+  const workDir = path.join(baseDir, String(application.id), deployId);
+
+  // Garante um diretório limpo para este deploy
+  await fs.rm(workDir, { recursive: true, force: true });
+  await fs.mkdir(workDir, { recursive: true });
+
+  const { stdout, stderr } = await execFileAsync('git', [
+    'clone',
+    '--depth', '1',
+    '--branch', branch,
+    repoUrl,
+    workDir,
+  ]);
+
+  const { stdout: commitShaRaw } = await execFileAsync('git', [
+    '-C', workDir,
+    'rev-parse', '--short', 'HEAD',
+  ]);
+
+  const commitSha = commitShaRaw.trim();
+
+  // Verifica se o repositório já traz Dockerfile (útil para a etapa 2)
+  const hasDockerfile = await fs
+    .access(path.join(workDir, 'Dockerfile'))
+    .then(() => true)
+    .catch(() => false);
+
+  return {
+    applicationId: application.id,
+    name: application.name,
+    repositoryUrl: repoUrl,
+    branch,
+    port: application.deploymentPort,
+    deployId,
+    commitSha,
+    workDir,
+    hasDockerfile,
+    logs: [stdout, stderr].filter(Boolean).join('\n'),
+  };
+}
+
+/**
+ * Busca a aplicação pelo ID no banco (Sequelize) e executa a clonagem.
+ */
+async function cloneByApplicationId(models, applicationId, baseDir) {
+  const application = await models.Application.findByPk(applicationId);
+
+  if (!application) {
+    throw new Error(`Aplicação com id "${applicationId}" não encontrada.`);
+  }
+
+  return cloneApplicationRepo(application, baseDir);
+}
+
+module.exports = {
+  validarRepositoryUrl,
+  cloneApplicationRepo,
+  cloneByApplicationId,
+};
