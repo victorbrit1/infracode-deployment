@@ -505,7 +505,14 @@ async function renderDeploy(id) {
             <div><label for="deploy-port">Porta interna da aplicação</label><input id="deploy-port" name="port" type="number" min="1" max="65535" step="1" required value="${escapeHtml(application.deploymentPort || 3000)}" aria-describedby="deploy-port-hint"><p class="field-hint" id="deploy-port-hint">Porta em que a aplicação escuta dentro do container. A porta pública será definida na etapa de publicação.</p></div>
           </div>
         </section>
-        <label for="deploy-env">Variáveis de ambiente (objeto JSON)</label><textarea id="deploy-env" name="env" rows="4" spellcheck="false" placeholder='{"NODE_ENV":"production"}'></textarea>
+        <label class="auth-checkbox"><input type="checkbox" name="useMysql" id="use-mysql">Provisionar MySQL privado para esta aplicação</label>
+        <div id="mysql-settings" hidden>
+          <label for="mysql-name">Nome do banco</label><input id="mysql-name" name="mysqlName" value="app" pattern="[a-zA-Z][a-zA-Z0-9_]{0,39}">
+          <label for="mysql-mapping">Mapeamento de variáveis MySQL (JSON, opcional)</label><textarea id="mysql-mapping" name="mysqlMapping" placeholder='{"host":"DB_HOST","port":"DB_PORT","database":"DB_NAME","user":"DB_USER","password":"DB_PASSWORD"}'></textarea>
+          <label for="mysql-migration">Comando de migração (array JSON, opcional)</label><textarea id="mysql-migration" name="mysqlMigration" placeholder='["./node_modules/.bin/sequelize-cli","db:migrate"]'></textarea>
+          <p class="field-hint">Credenciais são geradas automaticamente. Migrações rodam antes da publicação e não são desfeitas no rollback. Se o Dockerfile já executa migrações ao iniciar, deixe o comando vazio.</p>
+        </div>
+        <label for="deploy-env">Outras variáveis de ambiente (objeto JSON)</label><textarea id="deploy-env" name="env" rows="4" spellcheck="false" placeholder='{"NODE_ENV":"production"}'></textarea>
         <p class="field-hint">${escapeHtml(application.name)}${application.publicPort ? ` :${application.publicPort}` : ' — porta pública atribuída no primeiro deploy'}. O projeto será servido na raiz /.</p>
         <p class="error save-error" id="deploy-error" role="alert" hidden></p>
         <button class="button primary" type="button" id="start-deploy">Iniciar deploy</button>
@@ -515,6 +522,19 @@ async function renderDeploy(id) {
     const button = form.querySelector('[type="submit"]');
     const error = document.querySelector('#deploy-error');
     const startDeploy = document.querySelector('#start-deploy');
+    if (application.mysql) {
+      form.elements.useMysql.checked = true;
+      document.querySelector('#mysql-settings').hidden = false;
+      form.elements.mysqlName.value = application.mysql.database;
+      form.elements.mysqlMapping.value = JSON.stringify(application.mysql.mapping);
+      form.elements.mysqlMigration.value = JSON.stringify(application.mysql.migrationCommand);
+    }
+    const updateMysqlFields = () => {
+      document.querySelector('#mysql-settings').hidden = !form.elements.useMysql.checked;
+      for (const name of ['mysqlName', 'mysqlMapping', 'mysqlMigration']) form.elements[name].disabled = !form.elements.useMysql.checked;
+    };
+    updateMysqlFields();
+    form.elements.useMysql.addEventListener('change', updateMysqlFields);
     try {
       const readiness = await apiRequest('/api/deploy-readiness');
       if (!form.isConnected) return;
@@ -536,12 +556,17 @@ async function renderDeploy(id) {
       error.hidden = true;
       try {
         const env = JSON.parse(form.elements.env.value || '{}');
+        const mysql = form.elements.useMysql.checked ? {
+          database: form.elements.mysqlName.value,
+          mapping: JSON.parse(form.elements.mysqlMapping.value || '{}'),
+          migrationCommand: JSON.parse(form.elements.mysqlMigration.value || '[]'),
+        } : null;
         const saved = await apiRequest(`/api/applications/${encodeURIComponent(id)}/deploy-config`, {
           method: 'PUT', body: JSON.stringify({ branch: form.elements.branch.value.trim(), port: Number(form.elements.port.value) }),
         });
         if (!saved.ok) throw new Error(saved.data.error || 'Configuração inválida.');
         const requested = await apiRequest(`/api/applications/${encodeURIComponent(id)}/deployments`, {
-          method: 'POST', headers: { 'Idempotency-Key': deployKey }, body: JSON.stringify({ env }),
+          method: 'POST', headers: { 'Idempotency-Key': deployKey }, body: JSON.stringify({ env, mysql }),
         });
         if (!requested.ok) throw new Error(requested.data.error || 'Não foi possível iniciar deploy.');
         navigate(`historico/${id}`);

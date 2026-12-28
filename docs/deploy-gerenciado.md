@@ -41,6 +41,58 @@ compartilhada. Esta implementação não é um sandbox para executar código hos
 - O InfraCode continua na porta 5173. Os projetos usam suas portas próprias;
   a rede/firewall da VPS precisa permitir acesso a essas portas.
 
+## MySQL gerenciado
+
+Na tela Deploy, marque **Provisionar MySQL privado para esta aplicação**.
+O worker prepara MySQL 8, aguarda autenticação, constrói a imagem, executa o
+comando de migração opcional e só publica após o healthcheck da aplicação.
+
+Por aplicação são criados `infracode-mysql-<id>`, uma rede interna
+`infracode-db-<id>` e o volume `infracode-data-<id>`. O banco não publica portas
+na VPS. O container da aplicação participa da rede do banco e da rede do proxy.
+As credenciais root e do usuário da aplicação são aleatórias e criptografadas no
+MySQL do InfraCode. Somente as credenciais do usuário da aplicação entram no
+snapshot de runtime; a senha root não é enviada à aplicação.
+
+As variáveis automáticas padrão são `DB_HOST=mysql`, `DB_PORT=3306`, `DB_NAME`,
+`DB_USER` e `DB_PASSWORD`. Não as repita em **Outras variáveis**. Para projetos
+com outros nomes, preencha um objeto como:
+
+```json
+{"host":"MYSQL_HOST","port":"MYSQL_PORT","database":"MYSQL_DATABASE","user":"MYSQL_USER","password":"MYSQL_PASSWORD"}
+```
+
+O comando de migração é um array de argumentos, sem shell implícito:
+
+```json
+["./node_modules/.bin/sequelize-cli","db:migrate"]
+```
+
+Ele roda em container temporário, usando a imagem exata da versão e as mesmas
+variáveis, antes de iniciar a aplicação. Não roda em rollback. Se o Dockerfile
+já migra ao iniciar, deixe esse campo vazio para evitar duplicação.
+
+### Exemplo: Itaú Node.js
+
+- Branch `main`, porta interna `3000`, MySQL marcado e banco `itau`.
+- Mapeamento vazio, pois o projeto usa os nomes padrão `DB_*`.
+- Outras variáveis: `{"NODE_ENV":"production"}`.
+- Migração vazia se mantiver o CMD do Dockerfile que já chama `sequelize-cli`.
+
+O volume e as credenciais são reutilizados em novos deploys e rollbacks.
+Mudar o nome do banco existente é bloqueado para evitar substituição acidental.
+Falha de migração preserva os containers anteriores e o volume; alterações de
+schema que já foram aplicadas não são desfeitas automaticamente.
+Retenção de imagens não remove MySQL, rede ou volume do banco.
+Expurgo de banco e rotação de credenciais exigem procedimento administrativo;
+não são realizados automaticamente por esta versão. Preserve backups dos dados,
+do banco do InfraCode e da chave de snapshots.
+
+O CI executa `scripts/test-managed-mysql.js` somente no runner descartável:
+provisiona MySQL real, executa uma migração, confere dados após reutilização e
+verifica que o banco não possui porta pública. A limpeza destrutiva desse teste
+é restrita aos recursos aleatórios criados pelo próprio teste.
+
 ## Concorrência e recuperação
 
 O worker usa um lock de sessão MySQL global, com conexão exclusiva e heartbeat.
