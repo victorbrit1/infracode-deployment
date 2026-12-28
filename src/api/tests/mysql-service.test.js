@@ -70,3 +70,18 @@ test('MySQL mapping uses the generated app password, never the root password', (
   assert.throws(() => mysqlSettings({ migrationCommand: 'npm run db:migrate' }));
   assert.throws(() => mysqlSettings({ mapping: { host: 'DUPLICATE', port: 'DUPLICATE' } }));
 });
+
+test('recovery removes only the owned migration job, never its MySQL volume or server', async () => {
+  const { service, calls, objects } = fixture();
+  const operation = { id: '22222222-2222-4222-8222-222222222222' };
+  const name = `infracode-migrate-${operation.id}`;
+  objects.set(`container:${name}`, { Config: { Labels: {
+    'infracode.managed': 'true', 'infracode.application.id': id,
+    'infracode.deployment.id': operation.id, 'infracode.role': 'migration',
+  } } });
+  await service.cleanupMigration(operation, { id });
+  assert.deepEqual(calls.at(-1), ['rm', '-f', name]);
+  objects.get(`container:${name}`).Config.Labels['infracode.role'] = 'mysql';
+  await assert.rejects(service.cleanupMigration(operation, { id }), /outro recurso/);
+  assert.equal(calls.filter((args) => args[0] === 'rm').length, 1);
+});

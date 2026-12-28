@@ -562,6 +562,10 @@ function createRollbackExecutor({
       return operation;
     } catch (error) {
       if (error?.code === 'PROXY_SWITCH_UNCERTAIN') trafficMayUseNewContainer = true;
+      if (error?.code === 'MYSQL_MIGRATION_UNCERTAIN') {
+        await appendOperationLog(operation, error.message, secretValues, { errorCode: error.code, leaseExpiresAt: new Date(nowImpl() + leaseMs) });
+        return operation;
+      }
       if (activationCommitted) {
         // Falhas de manutenção não podem desfazer uma ativação já confirmada.
         const warning = `Aviso na manutenção pós-ativação: ${redactSecrets(error?.message || String(error), secretValues)}`;
@@ -607,6 +611,9 @@ function createRollbackExecutor({
         new Date(operation.leaseExpiresAt).getTime() <= now.getTime();
       if (!leaseExpired) continue;
       if (operation.operationType === OPERATION_TYPES.DEPLOY) await cleanupBuild(operation);
+      if (operation.operationType === OPERATION_TYPES.DEPLOY && mysqlService?.cleanupMigration) {
+        await mysqlService.cleanupMigration(operation, { id: operation.applicationId });
+      }
 
       const application = await Application.findOne({ where: { id: operation.applicationId } });
       if (!application) continue;

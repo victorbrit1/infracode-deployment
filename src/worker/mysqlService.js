@@ -73,6 +73,16 @@ function createMysqlService({ models, configKey, execImpl = exec,
       throw error;
     }
   }
+  async function cleanupMigration(operation, application) {
+    const name = `infracode-migrate-${operation.id}`;
+    const info = await inspect('container', name);
+    if (!info) return;
+    if (info.Config?.Labels?.['infracode.managed'] !== 'true'
+      || info.Config.Labels['infracode.application.id'] !== application.id
+      || info.Config.Labels['infracode.deployment.id'] !== operation.id
+      || info.Config.Labels['infracode.role'] !== 'migration') throw new Error('Migração pertence a outro recurso.');
+    await docker(['rm', '-f', name]);
+  }
   async function runMigrations(operation, application, imageRef, env, command) {
     if (!command.length) return;
     const names = databaseResources(application.id);
@@ -86,13 +96,10 @@ function createMysqlService({ models, configKey, execImpl = exec,
     } catch {
       throw Object.assign(new Error('Migração falhou. A versão anterior e o volume MySQL foram preservados; alterações de schema não são revertidas automaticamente.'), { code: 'MYSQL_MIGRATION_FAILED' });
     } finally {
-      const info = await inspect('container', name).catch(() => null);
-      if (info?.Config?.Labels?.['infracode.managed'] === 'true'
-        && info.Config.Labels['infracode.application.id'] === application.id
-        && info.Config.Labels['infracode.deployment.id'] === operation.id
-        && info.Config.Labels['infracode.role'] === 'migration') await docker(['rm', '-f', name]).catch(() => {});
+      try { await cleanupMigration(operation, application); }
+      catch { throw Object.assign(new Error('Não foi possível confirmar o encerramento da migração. Operação bloqueada para recuperação.'), { code: 'MYSQL_MIGRATION_UNCERTAIN' }); }
     }
   }
-  return { ensureDatabase, runMigrations };
+  return { ensureDatabase, runMigrations, cleanupMigration };
 }
 module.exports = { createMysqlService, databaseResources };
