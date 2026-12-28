@@ -13,3 +13,5 @@ database
 docker-compose.yml
 .vscode
 .idea
+workspaces
+runtime

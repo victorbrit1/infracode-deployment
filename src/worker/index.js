@@ -7,6 +7,8 @@ const models = require('../api/models');
 const { createDockerClient } = require('./dockerClient');
 const { createFileNginxProxyAdapter } = require('./proxyAdapter');
 const { createRollbackExecutor } = require('./rollbackExecutor');
+const { prepareDeployment } = require('./buildDeployment');
+const { acquireWorkerLock } = require('./workerLock');
 
 function parseReloadCommand(raw) {
   if (!raw || typeof raw !== 'string' || !raw.trim()) return null;
@@ -23,6 +25,9 @@ function parseReloadCommand(raw) {
 
 async function startWorker() {
   await models.sequelize.authenticate();
+  if (!process.env.INFRACODE_CONFIG_KEY || process.env.INFRACODE_CONFIG_KEY.length < 32) throw new Error('INFRACODE_CONFIG_KEY exige pelo menos 32 caracteres.');
+  // Lock de sessão MySQL: só um executor pode construir, recuperar ou limpar recursos.
+  const releaseLock = await acquireWorkerLock(models.sequelize);
 
   const dockerClient = createDockerClient({
     dockerBin: process.env.DOCKER_BIN || 'docker',
@@ -42,16 +47,26 @@ async function startWorker() {
     configKey: process.env.INFRACODE_CONFIG_KEY || '',
     leaseMs: Number(process.env.INFRACODE_WORKER_LEASE_MS || 60000),
     retainVersions: Math.max(1, Number(process.env.INFRACODE_RETAIN_VERSIONS || 3)),
+    prepareDeployment,
   });
 
-  const handle = executor.start({
-    pollIntervalMs: Number(process.env.INFRACODE_WORKER_POLL_MS || 2000),
-  });
+  let stopped = false;
+  const running = (async () => {
+    while (!stopped) {
+      try { await executor.pollOnce(); } catch { console.error('Falha no ciclo do worker; nova tentativa será feita.'); }
+      if (!stopped) await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  })();
+  const handle = { async stop() { stopped = true; await running; } };
 
   console.log('InfraCode Rollback Worker iniciado.');
 
+  let shuttingDown = false;
   const shutdown = async () => {
-    handle.stop();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    await handle.stop();
+    await releaseLock();
     await models.sequelize.close().catch(() => {});
     process.exit(0);
   };
