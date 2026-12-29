@@ -1,0 +1,15 @@
+groups:
+  - name: infracode-resources
+    rules:
+      - alert: InfraCodeMetricsUnavailable
+        expr: up{job="infracode-containers"} == 0 or infracode_exporter_collection_success == 0 or time() - infracode_exporter_last_collection_timestamp_seconds > 90
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Coleta de recursos do InfraCode indisponível
+      - alert: InfraCodeHighMemory
+        expr: (infracode_container_memory_bytes / infracode_container_memory_limit_bytes > 0.9) and (infracode_container_memory_limit_bytes > 0)
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Container usa mais de 90% do limite reportado
