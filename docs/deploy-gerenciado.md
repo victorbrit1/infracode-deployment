@@ -36,7 +36,8 @@ compartilhada. Esta implementação não é um sandbox para executar código hos
 - Cada aplicação recebe uma porta pública, atribuída pelo Docker no primeiro deploy.
   O painel identifica o endereço como **Nome cadastrado :porta**.
   O link usa `http://IP_DA_VPS:porta/` e preserva os caminhos originais do projeto.
-- Somente as variáveis fornecidas no JSON da tela são capturadas no snapshot.
+- O snapshot contém as variáveis do JSON e, quando habilitado, as credenciais
+  de aplicação preenchidas pelo MySQL gerenciado. A senha root não é incluída.
 - O build não recebe os segredos de runtime.
 - O InfraCode continua na porta 5173. Os projetos usam suas portas próprias;
   a rede/firewall da VPS precisa permitir acesso a essas portas.
