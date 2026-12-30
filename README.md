@@ -13,6 +13,7 @@ receber banco privado, credenciais geradas e volume persistente.
 | [API](docs/api.md) | Autenticação, aplicações, deploy e rollback |
 | [Deploy gerenciado](docs/deploy-gerenciado.md) | Publicar projetos e provisionar MySQL |
 | [CI/CD](docs/deploy-automatico.md) | Atualizar o próprio InfraCode pelo GitHub Actions |
+| [Webhooks](docs/webhooks.md) | Publicar automaticamente os projetos a cada push |
 | [Rollback](docs/rollback.md) | Retorno de versões, recuperação e limites do banco |
 | [Operação e diagnóstico](docs/operacao.md) | Logs, verificações e erros conhecidos |
 | [Monitoramento](docs/monitoramento.md) | Grafana, Prometheus e recursos dos containers |
@@ -86,6 +87,8 @@ com `Exited (0)` é o comportamento esperado.
 3. Informe outras variáveis em JSON. Se necessário, marque o MySQL gerenciado.
 4. Clique em **Iniciar deploy** e consulte o **Histórico**.
 5. Após a ativação, o painel exibe **Nome cadastrado :porta** e o link público.
+6. Para publicar novos pushes automaticamente, ative **Deploy automático** e
+   configure no GitHub a URL e o segredo exibidos. Consulte [Webhooks](docs/webhooks.md).
 
 O endereço de um projeto é `http://IP_DA_VPS:PORTA/`. A porta do proxy é mantida
 entre versões; a aplicação não precisa aceitar um prefixo de URL.
@@ -123,8 +126,8 @@ Não confunda testes locais aprovados com validação de todos os projetos na VP
 - Apenas repositórios públicos com Dockerfile; o Compose do projeto não é executado.
 - Suporte de banco gerenciado restrito a MySQL. Volumes arbitrários da aplicação,
   comandos de inicialização sobrescritos e repositórios privados não são suportados.
-- Push na `main` atualiza o InfraCode; push nos projetos cadastrados ainda não
-  dispara publicação automática por webhook.
+- Push na `main` atualiza o InfraCode. Projetos cadastrados exigem ativar o deploy
+  automático por aplicação e configurar o webhook no respectivo repositório.
 - Rollback troca a versão da aplicação, não reverte dados ou migrações do banco.
 - TLS, domínio, regras de firewall e backups dependem da infraestrutura do operador.
 - Aplicações com histórico não podem ser apagadas pelo endpoint comum; isso

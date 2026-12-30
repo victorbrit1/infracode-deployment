@@ -480,6 +480,79 @@ async function renderRepositoryLink(id) {
   }
 }
 
+async function renderWebhookSettings(id) {
+  const section = document.querySelector('#webhook-settings');
+  if (!section) return;
+  const endpoint = `/api/applications/${encodeURIComponent(id)}/webhook`;
+  try {
+    const result = await apiRequest(endpoint);
+    if (!section.isConnected) return;
+    if (!result.ok) throw new Error(result.data?.error || 'Não foi possível carregar o webhook.');
+    const config = result.data;
+    section.innerHTML = `
+      <header class="panel-header"><div class="panel-icon">${icon('github', 21)}</div><div><h2>Deploy automático</h2><p>Publique cada push na branch configurada, após um primeiro deploy manual bem-sucedido.</p></div></header>
+      <label class="auth-checkbox"><input id="webhook-enabled" type="checkbox" ${config.enabled ? 'checked' : ''}>Ativar deploy automático pelo GitHub</label>
+      <p class="field-hint">Reutiliza as variáveis e o MySQL da versão ativa bem-sucedida. Pushes recebidos durante outra operação aguardam na fila. Desativar descarta pushes pendentes; deploys já enfileirados continuam.</p>
+      <label for="webhook-url">Payload URL do webhook</label><input id="webhook-url" readonly value="${escapeHtml(new URL(config.path, location.origin).href)}">
+      <ol><li>No repositório GitHub, abra Settings → Webhooks → Add webhook.</li><li>Copie a Payload URL acima e escolha Content type: application/json.</li><li>Use o Secret exibido ao ativar e selecione Just the push event. Mantenha Active marcado.</li></ol>
+      <p class="field-hint">Branch: <strong>${escapeHtml(config.branch)}</strong>. O GitHub precisa alcançar esta URL pela internet.</p>
+      ${config.configurationChanged ? '<p class="error">Repositório ou branch alterados. Salve novamente o deploy automático para reativar esta configuração.</p>' : ''}
+      <p id="webhook-last-delivery" class="field-hint"></p>
+      <div id="webhook-secret-box" hidden><label for="webhook-secret">Secret — copie agora para o GitHub; ele não será exibido novamente</label><input id="webhook-secret" readonly autocomplete="off" spellcheck="false"></div>
+      <p id="webhook-message" role="status" hidden></p>
+      <footer class="form-actions"><button id="save-webhook" type="button" class="button primary">Salvar deploy automático</button><button id="rotate-webhook" type="button" class="button secondary" ${config.secretConfigured ? '' : 'disabled'}>Gerar novo segredo</button></footer>`;
+    const checkbox = section.querySelector('#webhook-enabled');
+    const save = section.querySelector('#save-webhook');
+    const rotate = section.querySelector('#rotate-webhook');
+    const message = section.querySelector('#webhook-message');
+    const updateDelivery = delivery => {
+      const status = { pending: 'aguardando na fila', queued: 'enviado ao worker', ignored: 'ignorado' };
+      section.querySelector('#webhook-last-delivery').textContent = delivery
+        ? `Último push: ${delivery.commitSha.slice(0, 7)} — ${status[delivery.status] || delivery.status}${delivery.reason ? `. ${delivery.reason}` : ''}. Consulte o Histórico para acompanhar o deploy.`
+        : 'Nenhum push recebido ainda.';
+    };
+    updateDelivery(config.lastDelivery);
+    const configure = async rotateSecret => {
+      if (save.disabled) return;
+      if (rotateSecret && !window.confirm('Gerar outro segredo invalida o anterior e descarta pushes pendentes. Você precisará atualizar o Secret no GitHub. Continuar?')) return;
+      save.disabled = true;
+      rotate.disabled = true;
+      checkbox.disabled = true;
+      message.hidden = true;
+      try {
+        const saved = await apiRequest(endpoint, { method: 'PUT', body: JSON.stringify({ enabled: checkbox.checked, rotateSecret }) });
+        if (!section.isConnected) return;
+        if (!saved.ok) throw new Error(saved.data?.error || 'Não foi possível salvar o webhook.');
+        Object.assign(config, saved.data);
+        checkbox.checked = config.enabled;
+        if (saved.data.secret) {
+          section.querySelector('#webhook-secret').value = saved.data.secret;
+          section.querySelector('#webhook-secret-box').hidden = false;
+          delete config.secret;
+        }
+        updateDelivery(config.lastDelivery);
+        message.className = 'success';
+        message.textContent = config.enabled ? 'Deploy automático ativado. Configure o webhook no GitHub com a URL e o segredo.' : 'Deploy automático desativado.';
+      } catch (failure) {
+        if (!section.isConnected) return;
+        message.className = 'error';
+        message.textContent = failure.message;
+      } finally {
+        if (section.isConnected) {
+          save.disabled = false;
+          rotate.disabled = !config.secretConfigured;
+          checkbox.disabled = false;
+          message.hidden = false;
+        }
+      }
+    };
+    save.addEventListener('click', () => configure(false));
+    rotate.addEventListener('click', () => configure(true));
+  } catch (failure) {
+    if (section.isConnected) section.innerHTML = `<p class="error" role="alert">${escapeHtml(failure.message)}</p>`;
+  }
+}
+
 async function renderDeploy(id) {
   document.title = 'Configurar deploy | InfraCode';
   shell('aplicacoes', '<p class="muted">Carregando configuração…</p>', 'Deploy');
@@ -520,7 +593,8 @@ async function renderDeploy(id) {
         <p class="error save-error" id="deploy-error" role="alert" hidden></p>
         <button class="button primary" type="button" id="start-deploy">Iniciar deploy</button>
         <footer class="form-actions"><a class="button secondary" href="#aplicacoes">Cancelar</a><button class="button primary" type="submit">Salvar configuração</button></footer>
-      </form>`;
+      </form>
+      <section id="webhook-settings" class="panel details-panel"><p class="muted">Carregando deploy automático…</p></section>`;
     const form = document.querySelector('#deploy-form');
     const button = form.querySelector('[type="submit"]');
     const error = document.querySelector('#deploy-error');
@@ -607,6 +681,7 @@ async function renderDeploy(id) {
         }
       }
     });
+    await renderWebhookSettings(id);
   } catch (failure) {
     if (content.isConnected) content.innerHTML = `<p class="error" role="alert">${escapeHtml(failure.message)}</p><a class="button secondary" href="#aplicacoes">Voltar</a>`;
   }

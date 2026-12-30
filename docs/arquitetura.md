@@ -60,6 +60,8 @@ primeira publicação e registrada em `applications.publicPort`.
 - `deployments`: solicitação, commit, imagem, container, status, logs e resultado.
 - `deployment_configs`: snapshots de ambiente criptografados.
 - `managed_databases`: credenciais criptografadas e identidade do MySQL por aplicação.
+- `application_webhooks`: opção por aplicação, branch/repositório e segredo criptografado.
+- `webhook_deliveries`: inbox persistente, commit, identificador único e operação de destino.
 - Volumes Docker: dados MySQL, rotas compartilhadas e área de trabalho do worker.
 
 Tags identificam o build, mas a execução/restauração usa ID ou digest da imagem.
@@ -73,7 +75,8 @@ precisam ser preservados em conjunto para recuperação operacional.
 3. O worker exclusivo assume a fila. Um lock de sessão MySQL global impede
    duas instâncias de executar ou recuperar operações simultaneamente.
 4. Para MySQL gerenciado, provisiona recursos ou verifica os existentes.
-5. Para deploy, clona a branch, registra o SHA completo e constrói a imagem.
+5. Para deploy, clona a branch e constrói a imagem. Em webhook, faz checkout do
+   SHA exato recebido; no manual, registra o HEAD encontrado.
 6. Executa a migração opcional antes do container da aplicação.
 7. Inicia e verifica a versão candidata.
 8. Troca o JSON autoritativo da rota e confirma o destino pelo proxy HTTP.
@@ -82,6 +85,11 @@ precisam ser preservados em conjunto para recuperação operacional.
 O rollback reutiliza imagem e snapshot existentes; não constrói código e não
 executa o comando separado de migração. Um CMD do próprio projeto que migra ao
 iniciar continuará sendo executado pelo Docker, inclusive em rollback.
+
+No deploy automático, a API valida a assinatura GitHub antes de interpretar o
+payload e persiste a entrega. O worker transforma entregas pendentes em operações
+sob o mesmo lock por aplicação, reutilizando o snapshot ativo. A operação e o
+vínculo da entrega são gravados na mesma transação. Veja [Webhooks](webhooks.md).
 
 ## Falhas e consistência
 

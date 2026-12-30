@@ -310,6 +310,9 @@ input:focus, textarea:focus { outline: 2px solid #f9731699; outline-offset: 1px;
 #repository-url[aria-invalid="true"] { border-color: #ffaaa5; }
 .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; border-top: 1px solid var(--line); margin-top: 23px; padding-top: 19px; }
 .field-note { color: var(--muted); font-size: 12px; }
+#webhook-settings { display: grid; gap: 14px; margin-top: 24px; }
+#webhook-settings ol { padding-left: 20px; color: var(--muted); font-size: 12px; line-height: 1.8; }
+#webhook-secret { font-family: var(--mono); }
 .action-buttons { display: flex; gap: 9px; }
 .save-error { margin-top: 12px; text-align: right; }
 

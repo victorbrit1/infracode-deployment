@@ -6,10 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function loadFrontend(fetchImpl) {
+function loadFrontend(fetchImpl, documentImpl = { querySelector: () => ({ innerHTML: '' }) }) {
   const context = vm.createContext({
-    document: { querySelector: () => ({ innerHTML: '' }) },
-    window: { addEventListener() {} },
+    document: documentImpl,
+    window: { addEventListener() {}, confirm: () => true },
     location: { origin: 'http://192.0.2.10:5173' },
     URL,
     fetch: (url, options) => {
@@ -21,6 +21,7 @@ function loadFrontend(fetchImpl) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../../front/app.js'), 'utf8'), context);
   const api = vm.runInContext('apiRequest', context);
   api.publicUrl = vm.runInContext('publicApplicationUrl', context);
+  api.renderWebhook = vm.runInContext('renderWebhookSettings', context);
   return api;
 }
 
@@ -63,4 +64,31 @@ test('proxy HTML errors are reported as API unavailability instead of authentica
   const result = await api('/api/auth/login', { method: 'POST', body: '{}' });
   assert.equal(result.ok, false);
   assert.match(result.data.error, /API está indisponível.*502/);
+});
+
+test('webhook UI saves its toggle, displays the public URL and exposes a newly generated secret for copying', async () => {
+  const elements = new Map();
+  const section = { isConnected: true, innerHTML: '', querySelector: selector => elements.get(selector) };
+  for (const id of ['webhook-enabled', 'save-webhook', 'rotate-webhook', 'webhook-message', 'webhook-last-delivery', 'webhook-secret', 'webhook-secret-box']) {
+    elements.set(`#${id}`, { checked: false, disabled: false, hidden: true, value: '', listeners: {},
+      addEventListener(event, handler) { this.listeners[event] = handler; } });
+  }
+  const requests = [];
+  const api = loadFrontend(async (url, options) => {
+    requests.push({ url, options });
+    if (options.method === 'PUT') {
+      assert.deepEqual(JSON.parse(options.body), { enabled: true, rotateSecret: false });
+      return new Response(JSON.stringify({ enabled: true, secretConfigured: true, secret: 'one-time-generated-secret', lastDelivery: null }));
+    }
+    return new Response(JSON.stringify({ enabled: false, branch: 'main', secretConfigured: false, path: '/api/webhooks/github/app-id', lastDelivery: null }));
+  }, { querySelector: () => section });
+  await api.renderWebhook('app-id');
+  assert.match(section.innerHTML, /http:\/\/192.0.2.10:5173\/api\/webhooks\/github\/app-id/);
+  elements.get('#webhook-enabled').checked = true;
+  await elements.get('#save-webhook').listeners.click();
+  assert.equal(requests.length, 2);
+  assert.equal(elements.get('#webhook-secret').value, 'one-time-generated-secret');
+  assert.equal(elements.get('#webhook-secret-box').hidden, false);
+  assert.equal(elements.get('#rotate-webhook').disabled, false);
+  assert.match(elements.get('#webhook-message').textContent, /ativado/);
 });

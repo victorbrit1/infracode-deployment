@@ -119,6 +119,19 @@ Resposta inicial: `202`, com `id` da operação. Uma repetição com a mesma cha
 na mesma aplicação retorna a operação existente; use uma nova chave para uma
 nova solicitação. A resposta não significa publicação concluída.
 
+## Webhook GitHub por aplicação
+
+`GET /applications/:id/webhook` consulta a configuração; `PUT` na mesma rota
+recebe `{ "enabled": true }` e, opcionalmente, `"rotateSecret": true`.
+Exige sessão e ownership; ativação/rotação exigem autorização de deploy.
+O segredo só é retornado ao ser gerado. A ativação exige um deploy bem-sucedido.
+
+`POST /api/webhooks/github/:id` recebe eventos GitHub sem sessão, com assinatura
+HMAC-SHA256 obrigatória, corpo JSON original (até 2 MiB) e identificador de entrega.
+Responde `202` após persistir o push; o worker cria o deploy quando a aplicação
+estiver livre. Receber `202` não significa sucesso da publicação.
+Reentregas do mesmo identificador são deduplicadas. Consulte [Webhooks](webhooks.md).
+
 ## Histórico e acompanhamento
 
 - `GET /applications/:id/deployments`: versão ativa, operação em andamento,

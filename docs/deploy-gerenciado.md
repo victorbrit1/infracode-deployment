@@ -4,6 +4,9 @@ O deploy inicial e o rollback compartilham histórico, snapshots criptografados,
 labels Docker, verificação de saúde e ativação pelo proxy. O caminho antigo de
 publicação direta foi desativado. O CI/CD do InfraCode continua separado.
 
+Depois do primeiro deploy bem-sucedido, você pode ativar o
+[deploy automático por webhook](webhooks.md) na mesma tela de configuração.
+
 ## Configuração na VPS
 
 Além das credenciais MySQL existentes, configure no `.env`:
