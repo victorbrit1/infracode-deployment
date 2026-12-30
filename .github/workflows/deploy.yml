@@ -1,0 +1,93 @@
+name: CI e deploy na VPS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Verificar script de deploy
+        run: bash -n scripts/deploy-vps.sh
+      - name: Validar build, banco e migrações
+        run: docker compose --env-file .env.example up -d --build --wait --wait-timeout 180
+      - name: Testar frontend e conexão com banco
+        run: |
+          curl --fail --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors --retry-max-time 60 http://localhost:5173/
+          curl --fail --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors --retry-max-time 60 http://localhost:5173/api/health
+      - name: Consultar histórico com Sequelize e MySQL reais
+        run: docker compose --env-file .env.example exec -T back node -e "const m=require('./src/api/models'); m.Deployment.findAll({order:[['createdAt','DESC']]}).then(()=>m.sequelize.close()).catch(e=>{console.error(e.message);process.exit(1)})"
+      - name: Validar imagem do worker
+        run: docker build --target worker -t infracode-worker-ci .
+      - name: Validar MySQL privado, migração e persistência reais
+        run: node scripts/test-managed-mysql.js
+      - name: Validar Prometheus, Grafana e coleta real de recursos
+        run: |
+          export GRAFANA_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          docker compose --env-file .env.example --profile monitoring run --rm --no-deps --entrypoint /bin/promtool prometheus check config /etc/prometheus/prometheus.yml
+          docker compose --env-file .env.example --profile monitoring up -d --build --wait --wait-timeout 180 metrics-exporter prometheus grafana
+          node scripts/test-monitoring.js
+      - name: Logs das migrações
+        if: failure()
+        run: docker compose --env-file .env.example logs --tail=60 migrate
+      - name: Limpar ambiente de teste
+        if: always()
+        run: docker compose --env-file .env.example --profile monitoring down --volumes
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: infracode-vps-dev
+      cancel-in-progress: false
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+      VPS_PATH: ${{ vars.VPS_PATH || '/home/victor/projetos/infracode-deployment' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurar SSH
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${VPS_HOST:?Cadastre VPS_HOST nos secrets}"
+          : "${VPS_USER:?Cadastre VPS_USER nos secrets}"
+          : "${VPS_SSH_KEY:?Cadastre VPS_SSH_KEY nos secrets}"
+          : "${VPS_KNOWN_HOSTS:?Cadastre VPS_KNOWN_HOSTS nos secrets}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$VPS_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*$ ]]
+          [[ "$VPS_PATH" =~ ^/[a-zA-Z0-9_./-]+$ ]]
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/infracode_deploy"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/infracode_deploy" "$HOME/.ssh/known_hosts"
+      - name: Publicar commit testado
+        shell: bash
+        run: |
+          ssh -i "$HOME/.ssh/infracode_deploy" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+            "$VPS_USER@$VPS_HOST" \
+            "bash -s -- '$VPS_PATH' '$GITHUB_SHA'" < scripts/deploy-vps.sh
+      - name: Remover chave temporária
+        if: always()
+        run: rm -f "$HOME/.ssh/infracode_deploy"
