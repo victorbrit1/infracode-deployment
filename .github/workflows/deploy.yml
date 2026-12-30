@@ -24,6 +24,9 @@ jobs:
       - run: npm test
       - name: Verificar script de deploy
         run: bash -n scripts/deploy-vps.sh
+      - name: Verificar autorização do worker de webhook
+        run: |
+          INFRACODE_DEPLOY_USERS=webhook-ci@example.invalid docker compose --env-file .env.example --profile deploy config --format json | node scripts/check-webhook-compose.js
       - name: Validar build, banco e migrações
         run: docker compose --env-file .env.example up -d --build --wait --wait-timeout 180
       - name: Testar frontend e conexão com banco

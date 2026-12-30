@@ -37,6 +37,8 @@ Não precisa adicionar PAT, chave SSH do GitHub ou segredo novo no `.env`.
 O segredo do webhook é gerado pelo servidor e guardado criptografado com a
 `INFRACODE_CONFIG_KEY` existente. Preserve essa chave. O proprietário deve
 permanecer autorizado em `INFRACODE_DEPLOY_USERS`.
+O Compose entrega essa lista tanto à API quanto ao worker; ambos verificam a
+autorização. Alterar `.env` exige reaplicar os dois containers, não apenas reiniciá-los.
 
 ## Como as versões são publicadas
 

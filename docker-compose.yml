@@ -113,6 +113,7 @@ services:
     environment:
       <<: *database_environment
       INFRACODE_CONFIG_KEY: ${INFRACODE_CONFIG_KEY:-}
+      INFRACODE_DEPLOY_USERS: ${INFRACODE_DEPLOY_USERS:-}
       INFRACODE_DOCKER_NETWORK: ${COMPOSE_PROJECT_NAME:-infracode-deployment}_apps
       INFRACODE_PROXY_CONFIG_DIR: /runtime/proxy
       INFRACODE_PROXY_VOLUME: ${COMPOSE_PROJECT_NAME:-infracode-deployment}_proxy_routes
