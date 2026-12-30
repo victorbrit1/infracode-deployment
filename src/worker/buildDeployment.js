@@ -16,7 +16,9 @@ async function prepareDeployment(operation, application, { execImpl = exec, clon
   let clone;
   try {
     const runtime = JSON.parse(operation.runtimeConfig);
-    clone = await cloneImpl({ ...application.get({ plain: true }), repositoryUrl: runtime.repositoryUrl, deploymentBranch: operation.branch });
+    const requestedCommitSha = operation.commitSha && !/^0+$/.test(operation.commitSha) ? operation.commitSha : undefined;
+    clone = await cloneImpl({ ...application.get({ plain: true }), repositoryUrl: runtime.repositoryUrl, deploymentBranch: operation.branch, requestedCommitSha });
+    if (requestedCommitSha && clone.commitSha !== requestedCommitSha) throw new Error('O build não corresponde ao commit solicitado.');
     if (!clone.hasDockerfile) throw new Error('Dockerfile obrigatório na raiz.');
     const tag = buildImageTag(application.id, operation.id, clone.commitSha);
     const labels = buildDockerLabels({ applicationId: application.id, deploymentId: operation.id, commitSha: clone.commitSha, operationType: 'deploy' });

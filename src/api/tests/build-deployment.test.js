@@ -33,3 +33,19 @@ for (const fail of [false, true]) {
     assert.equal(calls.some(({ args }) => args[0] === 'run'), false);
   });
 }
+
+test('build rejects a checkout different from the webhook commit before invoking Docker', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'infracode-pinned-build-'));
+  const calls = [];
+  const operation = { id: '11111111-1111-4111-8111-111111111111', branch: 'main', commitSha: 'a'.repeat(40),
+    runtimeConfig: JSON.stringify({ repositoryUrl: 'https://github.com/org/repo' }) };
+  await assert.rejects(prepareDeployment(operation, { get: () => ({}) }, {
+    cloneImpl: async app => {
+      assert.equal(app.requestedCommitSha, operation.commitSha);
+      return { workDir: dir, hasDockerfile: true, commitSha: 'b'.repeat(40) };
+    },
+    execImpl: async (bin, args) => { calls.push(args); },
+  }), /não corresponde ao commit/);
+  assert.equal(calls.some(args => args.includes('build')), false);
+  await assert.rejects(fs.access(dir));
+});

@@ -13,6 +13,7 @@ const { createApplicationController } = require('./controllers/applicationContro
 const { createRollbackController } = require('./controllers/rollbackController');
 const { createDeployController } = require('./controllers/deployController');
 const { createApplicationRoutes } = require('./routes/applicationRoutes');
+const { createWebhookController } = require('./controllers/webhookController');
 
 const FRONT_DIR = path.resolve(__dirname, '..', 'front');
 
@@ -26,6 +27,7 @@ function createApp({
   const authController = createAuthController(models, { sessionTtlMs, rememberSessionTtlMs });
   const authRoutes = createAuthRoutes(authController);
   const requireAuth = createRequireAuth(models);
+  const webhookController = createWebhookController(models);
   const applicationController = createApplicationController(models);
   const rollbackController = createRollbackController(models);
   const applicationRoutes = createApplicationRoutes({
@@ -33,6 +35,7 @@ function createApp({
     rollbackController,
     requireAuth,
     requestDeploy: createDeployController(models),
+    webhookController,
   });
 
   app.use(
@@ -41,13 +44,15 @@ function createApp({
       credentials: true,
     }),
   );
-  app.use(express.json({ limit: '10kb' }));
 
   app.use('/api', (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     next();
   });
+
+  app.post('/api/webhooks/github/:id', express.raw({ type: 'application/json', limit: '2mb', inflate: false }), webhookController.receive);
+  app.use(express.json({ limit: '10kb' }));
 
   const healthHandler = async (req, res) => {
     await models.sequelize.authenticate();
@@ -85,6 +90,9 @@ function createApp({
     }
     if (err.type === 'entity.too.large') {
       return res.status(413).json({ error: 'Corpo da requisição excede o limite permitido.' });
+    }
+    if (err.type === 'encoding.unsupported') {
+      return res.status(415).json({ error: 'Codificação do corpo não suportada.' });
     }
     console.error(err);
     return res.status(500).json({ error: 'Erro interno ao processar a requisição.' });

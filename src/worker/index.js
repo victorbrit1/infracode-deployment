@@ -11,6 +11,7 @@ const { prepareDeployment, cleanupBuild } = require('./buildDeployment');
 const { acquireWorkerLock } = require('./workerLock');
 const { createPublicProxyManager } = require('./publicProxy');
 const { createMysqlService } = require('./mysqlService');
+const { dispatchWebhookDeliveries } = require('./webhookQueue');
 
 function parseReloadCommand(raw) {
   if (!raw || typeof raw !== 'string' || !raw.trim()) return null;
@@ -62,6 +63,8 @@ async function startWorker() {
   let stopped = false;
   const running = (async () => {
     while (!stopped) {
+      try { await dispatchWebhookDeliveries(models, process.env.INFRACODE_CONFIG_KEY); }
+      catch { console.error('Falha ao preparar deploys automáticos; nova tentativa será feita.'); }
       try { await executor.pollOnce(); } catch { console.error('Falha no ciclo do worker; nova tentativa será feita.'); }
       if (!stopped) await new Promise((resolve) => setTimeout(resolve, 2000));
     }

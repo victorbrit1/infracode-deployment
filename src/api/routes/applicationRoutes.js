@@ -5,12 +5,14 @@ const defaultApplicationController = require('../controllers/applicationControll
 const defaultRollbackController = require('../controllers/rollbackController');
 const defaultRequireAuth = require('../middlewares/requireAuth');
 const { createDeployController } = require('../controllers/deployController');
+const { createWebhookController } = require('../controllers/webhookController');
 
 function createApplicationRoutes({
   applicationController = defaultApplicationController,
   rollbackController = defaultRollbackController,
   requireAuth = defaultRequireAuth,
   requestDeploy = createDeployController(),
+  webhookController = createWebhookController(require('../models')),
 } = {}) {
   const router = Router();
 
@@ -20,6 +22,8 @@ function createApplicationRoutes({
   router.get('/:id', applicationController.show);
   router.put('/:id', applicationController.update);
   router.put('/:id/deploy-config', applicationController.configureDeploy);
+  router.get('/:id/webhook', webhookController.show);
+  router.put('/:id/webhook', webhookController.configure);
   router.get('/:id/deployments', rollbackController.listDeployments);
   router.post('/:id/deployments', requestDeploy);
   router.get('/:id/deployments/:deploymentId', rollbackController.showDeployment);
