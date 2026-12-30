@@ -32,6 +32,8 @@ jobs:
           curl --fail --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors --retry-max-time 60 http://localhost:5173/api/health
       - name: Consultar histórico com Sequelize e MySQL reais
         run: docker compose --env-file .env.example exec -T back node -e "const m=require('./src/api/models'); m.Deployment.findAll({order:[['createdAt','DESC']]}).then(()=>m.sequelize.close()).catch(e=>{console.error(e.message);process.exit(1)})"
+      - name: Validar webhook e fila com MySQL real
+        run: docker compose --env-file .env.example exec -T -e GITHUB_ACTIONS=true -e INFRACODE_WEBHOOK_INTEGRATION=1 back node src/api/tests/integration/github-webhook.js
       - name: Validar imagem do worker
         run: docker build --target worker -t infracode-worker-ci .
       - name: Validar MySQL privado, migração e persistência reais
