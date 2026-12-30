@@ -54,6 +54,11 @@ Labels identificam ownership e função. A limpeza de versões não apaga MySQL,
 volume ou proxy estável. A porta pública é atribuída pelo Docker ao proxy na
 primeira publicação e registrada em `applications.publicPort`.
 
+O destino do proxy usa o nome do container na rede de publicação, resolvido pelo
+DNS do Docker. Reinícios podem mudar IPs internos; esses IPs não são persistidos
+nos novos destinos. O worker converte rotas antigas da versão ativa para nomes
+estáveis sob seu lock global, sem interferir em operações em andamento.
+
 ## Persistência e segredos
 
 - `applications`: cadastro, configurações e referências à operação/versão ativa.

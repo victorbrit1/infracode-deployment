@@ -12,6 +12,7 @@ const { acquireWorkerLock } = require('./workerLock');
 const { createPublicProxyManager } = require('./publicProxy');
 const { createMysqlService } = require('./mysqlService');
 const { dispatchWebhookDeliveries } = require('./webhookQueue');
+const { repairLegacyProxyRoutes } = require('./stableProxyRoutes');
 
 function parseReloadCommand(raw) {
   if (!raw || typeof raw !== 'string' || !raw.trim()) return null;
@@ -61,8 +62,17 @@ async function startWorker() {
   });
 
   let stopped = false;
+  let nextRouteRepair = 0;
   const running = (async () => {
     while (!stopped) {
+      if (Date.now() >= nextRouteRepair) {
+        nextRouteRepair = Date.now() + 60000;
+        try {
+          const result = await repairLegacyProxyRoutes({ models, dockerClient, proxyAdapter });
+          if (result.repaired) console.log(`Rotas antigas atualizadas para DNS Docker: ${result.repaired}.`);
+          if (result.failed) console.error('Algumas rotas antigas não puderam ser verificadas; nova tentativa será feita.');
+        } catch { console.error('Falha ao verificar rotas antigas; nova tentativa será feita.'); }
+      }
       try { await dispatchWebhookDeliveries(models, process.env.INFRACODE_CONFIG_KEY); }
       catch { console.error('Falha ao preparar deploys automáticos; nova tentativa será feita.'); }
       try { await executor.pollOnce(); } catch { console.error('Falha no ciclo do worker; nova tentativa será feita.'); }

@@ -350,8 +350,12 @@ function createDockerClient({
     if (!info) {
       throw createWorkerError('CONTAINER_NOT_FOUND', 'Container não encontrado ao resolver endereço.');
     }
-    const preferredIp = (safeNetwork && info.networkIps[safeNetwork]) || Object.values(info.networkIps)[0];
-    const host = preferredIp || info.name;
+    if (safeNetwork && !info.networkIps[safeNetwork]) {
+      throw createWorkerError('DOCKER_NETWORK_UNAVAILABLE', 'Container fora da rede de publicação configurada.');
+    }
+    // IPs can change after a restart. Docker DNS resolves the current address on
+    // the configured user-defined network, including for existing public proxies.
+    const host = safeNetwork ? info.name : Object.values(info.networkIps)[0] || info.name;
     return {
       host,
       port: internalPort,

@@ -78,6 +78,33 @@ curl -i http://localhost:5173/api/health
 A configuração atual consulta o DNS interno do Docker dinamicamente. Se o 502
 persistir, verifique a saúde do backend; não conclua que a senha do usuário está errada.
 
+## Projeto publicado retorna 502 após reinício
+
+Compare o `host` do arquivo `/runtime/proxy/app-<id truncado>.json` com as redes
+do container ativo. Versões antigas gravavam o IP interno, que pode mudar após
+reiniciar containers/Docker. O proxy continuava tentando o endereço anterior.
+
+Os destinos novos usam o nome do container na rede Docker de publicação. Esse
+nome resolve o endereço atual. O worker também verifica rotas antigas na partida
+e, quando estiver livre, em intervalos de aproximadamente um minuto. Só altera
+rotas da versão ativa bem-sucedida cujo container está rodando e possui as labels
+corretas da aplicação e do deploy. Não altera rotas de operações em andamento.
+A porta pública, o snapshot, o MySQL e a versão ativa são preservados; os proxies
+existentes leem o JSON atualizado, sem precisar ser removidos ou recriados.
+
+Após aplicar a correção pelo CI/CD, confira o log do worker:
+
+```bash
+docker compose logs --tail=80 worker
+```
+
+`Rotas antigas atualizadas para DNS Docker` informa quantas rotas foram corrigidas.
+Se a aplicação ou o banco estiverem parados, ou a rota divergir da versão ativa,
+investigue esses recursos; a atualização de endereço não substitui a recuperação
+de operações ou a correção de erros da própria aplicação.
+
+Referência: [resolução de nomes em redes bridge do Docker](https://docs.docker.com/engine/network/drivers/bridge/#differences-between-user-defined-bridges-and-the-default-bridge).
+
 ## Interface parece antiga
 
 Confirme no Actions se o job **deploy**, não apenas os testes, concluiu para o
