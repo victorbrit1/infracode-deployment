@@ -31,6 +31,9 @@ flowchart LR
 | `front` | Interface e encaminhamento `/api/` | Porta 5173 |
 | `app-proxy` | Consulta HTTP das rotas ativas | Profile `deploy`, rede interna |
 | `worker` | Build, publicação, rollback e recuperação | Profile `deploy`, socket Docker |
+| `metrics-exporter` | Coleta de recursos por labels Docker | Profile `monitoring`, rede interna |
+| `prometheus` | Histórico e regras de métricas | Profile `monitoring`, rede interna |
+| `grafana` | Dashboard de CPU, memória, rede e I/O | Profile `monitoring`, loopback :3030 por padrão |
 
 O target `runtime` do Dockerfile executa a API. O target `worker` instala Git e
 Docker CLI/Buildx. O target final preserva a API como resultado de `docker build .`.

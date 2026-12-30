@@ -15,6 +15,7 @@ receber banco privado, credenciais geradas e volume persistente.
 | [CI/CD](docs/deploy-automatico.md) | Atualizar o próprio InfraCode pelo GitHub Actions |
 | [Rollback](docs/rollback.md) | Retorno de versões, recuperação e limites do banco |
 | [Operação e diagnóstico](docs/operacao.md) | Logs, verificações e erros conhecidos |
+| [Monitoramento](docs/monitoramento.md) | Grafana, Prometheus e recursos dos containers |
 
 ## Stack e estrutura
 

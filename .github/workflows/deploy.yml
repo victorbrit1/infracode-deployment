@@ -36,12 +36,18 @@ jobs:
         run: docker build --target worker -t infracode-worker-ci .
       - name: Validar MySQL privado, migração e persistência reais
         run: node scripts/test-managed-mysql.js
+      - name: Validar Prometheus, Grafana e coleta real de recursos
+        run: |
+          export GRAFANA_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          docker compose --env-file .env.example --profile monitoring run --rm --no-deps --entrypoint /bin/promtool prometheus check config /etc/prometheus/prometheus.yml
+          docker compose --env-file .env.example --profile monitoring up -d --build --wait --wait-timeout 180 metrics-exporter prometheus grafana
+          node scripts/test-monitoring.js
       - name: Logs das migrações
         if: failure()
         run: docker compose --env-file .env.example logs --tail=60 migrate
       - name: Limpar ambiente de teste
         if: always()
-        run: docker compose --env-file .env.example down --volumes
+        run: docker compose --env-file .env.example --profile monitoring down --volumes
 
   deploy:
     needs: test

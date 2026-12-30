@@ -38,4 +38,7 @@ fi
 curl --fail --silent --show-error --max-time 10 \
   --retry 10 --retry-delay 2 --retry-all-errors --retry-max-time 120 \
   http://127.0.0.1:5173/api/health
+if grep -Eq '^INFRACODE_MONITORING_ENABLED=true\r?$' .env; then
+  "${compose[@]}" --profile monitoring up -d --build --wait --wait-timeout 180 metrics-exporter prometheus grafana
+fi
 printf '\nDeploy concluído: %s\n' "$commit"
