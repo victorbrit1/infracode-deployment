@@ -51,11 +51,11 @@ jobs:
 
   deploy:
     needs: test
-    if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
-      group: infracode-vps-dev
+      group: infracode-vps-main
       cancel-in-progress: false
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}

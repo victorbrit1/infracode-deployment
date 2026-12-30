@@ -38,7 +38,7 @@ Requer Git, Docker Engine com containers Linux e Docker Compose com suporte a
 profiles. Execute os comandos dentro da pasta do repositório.
 
 ```bash
-git clone --branch dev https://github.com/victorbrit1/infracode-deployment.git
+git clone --branch main https://github.com/victorbrit1/infracode-deployment.git
 cd infracode-deployment
 cp .env.example .env
 ```
@@ -123,7 +123,7 @@ Não confunda testes locais aprovados com validação de todos os projetos na VP
 - Apenas repositórios públicos com Dockerfile; o Compose do projeto não é executado.
 - Suporte de banco gerenciado restrito a MySQL. Volumes arbitrários da aplicação,
   comandos de inicialização sobrescritos e repositórios privados não são suportados.
-- Push na `dev` atualiza o InfraCode; push nos projetos cadastrados ainda não
+- Push na `main` atualiza o InfraCode; push nos projetos cadastrados ainda não
   dispara publicação automática por webhook.
 - Rollback troca a versão da aplicação, não reverte dados ou migrações do banco.
 - TLS, domínio, regras de firewall e backups dependem da infraestrutura do operador.

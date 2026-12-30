@@ -12,12 +12,12 @@ exec 9>.git/infracode-deploy.lock
 flock -w 600 9
 
 [[ -f .env ]] || { echo 'Crie o .env na VPS antes do primeiro deploy.' >&2; exit 1; }
-[[ "$(git branch --show-current)" == dev ]] || { echo 'O checkout da VPS deve estar na branch dev.' >&2; exit 1; }
+[[ "$(git branch --show-current)" == main ]] || { echo 'O checkout da VPS deve estar na branch main.' >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo 'Existem alterações locais na VPS. Resolva-as antes do deploy.' >&2; exit 1; }
 docker info >/dev/null
 
-git fetch origin dev
-git merge-base --is-ancestor "$commit" origin/dev
+git fetch origin main
+git merge-base --is-ancestor "$commit" origin/main
 git merge --ff-only "$commit"
 [[ "$(git rev-parse HEAD)" == "$commit" ]] || { echo 'A VPS já está em outro commit; deploy antigo ignorado.' >&2; exit 1; }
 

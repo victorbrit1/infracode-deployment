@@ -1,8 +1,8 @@
 # Deploy automático do InfraCode
 
-Push na branch `dev` executa testes, sobe a stack em um runner temporário para
+Push na branch `main` executa testes, sobe a stack em um runner temporário para
 validar build e migrações e, se tudo passar, atualiza o InfraCode por SSH.
-Pull requests para `dev` executam somente os testes. O `.env` permanece na VPS.
+Pull requests para `main` executam somente os testes. O `.env` permanece na VPS.
 Este fluxo publica o próprio InfraCode; o deploy dos projetos cadastrados é uma funcionalidade separada.
 
 ## 1. Criar uma chave exclusiva para o Actions
@@ -61,10 +61,10 @@ git branch --show-current
 git status --short
 test -f .env && echo '.env presente'
 docker ps
-git ls-remote origin refs/heads/dev
+git ls-remote origin refs/heads/main
 ```
 
-A branch deve ser `dev`, o checkout deve estar sem alterações locais e o `.env`
+A branch deve ser `main`, o checkout deve estar sem alterações locais e o `.env`
 deve conter as credenciais já configuradas no MySQL. Não altere a senha root de
 um banco existente apenas para ativar o workflow.
 
@@ -74,9 +74,9 @@ Actions para entrar na VPS não concede automaticamente acesso ao repositório.
 
 ## 4. Ativar
 
-Envie os arquivos do workflow, script e testes para `dev`. Acompanhe a execução
-na aba **Actions**. Depois disso, cada novo push para `dev` executa o fluxo.
-Também é possível usar **Run workflow**, selecionando `dev`, após o workflow
+Envie os arquivos do workflow, script e testes para `main`. Acompanhe a execução
+na aba **Actions**. Depois disso, cada novo push para `main` executa o fluxo.
+Também é possível usar **Run workflow**, selecionando `main`, após o workflow
 estar disponível na branch padrão do repositório.
 
 O deploy preserva o volume MySQL, usa o projeto Compose `infracode-deployment`
